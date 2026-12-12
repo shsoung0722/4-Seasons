@@ -1,4 +1,4 @@
-// WebGL2 GLSL ES 3.00 shaders for the Sakura Meadow scene (Spring Night & Spring Day modes)
+// WebGL2 GLSL ES 3.00 shaders for the Four Seasons Meadow (Spring, Summer, Autumn, Winter x Day & Night)
 // Built on the Spector.js capture 12_05_38.json multi-pass HDR architecture
 
 const SKY_INCLUDE = /* glsl */ `
@@ -10,6 +10,7 @@ uniform float _SkyAmbient;
 uniform float _SkyScatterPower;
 uniform float _SkyScatterBrightness;
 uniform float _DayAmount;
+uniform vec4 _Seasons; // x=spring, y=summer, z=autumn, w=winter (sum = 1)
 
 float getSkyBrightness(vec3 n) {
   float nDotL = max(0., dot(n, _SkyLightDirection));
@@ -22,34 +23,76 @@ float getSkyBrightness(vec3 n) {
 vec3 getNightSky(vec3 n) {
   float nDotL = max(0., dot(n, _SkyLightDirection));
   float horizon = pow(1.0 - clamp(abs(n.y), 0.0, 1.0), 3.2);
-  vec3 horizonBlush = vec3(0.24, 0.13, 0.28) * horizon * 0.55;
+
+  // Season-tuned nocturnal sky tint & horizon glow
+  vec3 skyTint =
+    vec3(0.27, 0.40, 0.94) * _Seasons.x + // Spring: indigo-lavender
+    vec3(0.14, 0.46, 0.78) * _Seasons.y + // Summer: lush sapphire-teal
+    vec3(0.32, 0.28, 0.66) * _Seasons.z + // Autumn: deep plum-indigo
+    vec3(0.18, 0.36, 0.76) * _Seasons.w;  // Winter: crisp arctic navy
+
+  vec3 horizonBlush =
+    vec3(0.24, 0.13, 0.28) * _Seasons.x + // Spring violet-rose
+    vec3(0.08, 0.22, 0.28) * _Seasons.y + // Summer humid teal mist
+    vec3(0.34, 0.16, 0.12) * _Seasons.z + // Autumn warm ember dusk
+    vec3(0.18, 0.28, 0.44) * _Seasons.w;  // Winter frosty blue-silver mist
+
+  vec3 moonCol =
+    vec3(1.15, 1.08, 1.25) * _Seasons.x + // Spring pale lavender moon
+    vec3(1.18, 1.22, 1.15) * _Seasons.y + // Summer bright silver-cream moon
+    vec3(1.38, 1.04, 0.68) * _Seasons.z + // Autumn golden harvest moon
+    vec3(1.08, 1.24, 1.42) * _Seasons.w;  // Winter icy crystalline moon
+
   float moonDisc = smoothstep(.9995, .9997, nDotL);
-  vec3 baseSky = _SkyColor * getSkyBrightness(n) + horizonBlush;
-  return mix(baseSky, vec3(1.15, 1.08, 1.25) * 1.45, moonDisc);
+  vec3 baseSky = skyTint * getSkyBrightness(n) + horizonBlush * horizon * 0.58;
+  return mix(baseSky, moonCol * 1.45, moonDisc);
 }
 
 vec3 getDaySky(vec3 n) {
   float elev = clamp(n.y, 0.0, 1.0);
   float nDotL = max(0.0, dot(n, normalize(_SkyLightDirection)));
 
-  // Linear-space clear spring daytime sky: vivid cerulean zenith -> fresh sky-blue -> soft bright horizon
-  vec3 zenithCol = vec3(0.055, 0.24, 0.76);
-  vec3 midSkyCol = vec3(0.18, 0.50, 0.96);
-  vec3 horizonCol = vec3(0.64, 0.80, 0.96);
-  vec3 warmBlush = vec3(0.95, 0.84, 0.86);
+  vec3 zenithCol =
+    vec3(0.055, 0.24, 0.76) * _Seasons.x + // Spring clear cerulean
+    vec3(0.025, 0.19, 0.80) * _Seasons.y + // Summer deep vivid azure
+    vec3(0.09,  0.22, 0.60) * _Seasons.z + // Autumn crisp cobalt-dusk
+    vec3(0.16,  0.30, 0.58) * _Seasons.w;  // Winter frosty slate-blue
+
+  vec3 midSkyCol =
+    vec3(0.18, 0.50, 0.96) * _Seasons.x + // Spring fresh sky blue
+    vec3(0.14, 0.52, 0.98) * _Seasons.y + // Summer bright azure
+    vec3(0.34, 0.48, 0.78) * _Seasons.z + // Autumn soft sky
+    vec3(0.42, 0.56, 0.78) * _Seasons.w;  // Winter cool pale blue
+
+  vec3 horizonCol =
+    vec3(0.64, 0.80, 0.96) * _Seasons.x + // Spring bright pastel mist
+    vec3(0.66, 0.86, 0.98) * _Seasons.y + // Summer crisp bright horizon
+    vec3(0.92, 0.72, 0.56) * _Seasons.z + // Autumn golden-apricot glow
+    vec3(0.78, 0.84, 0.92) * _Seasons.w;  // Winter snow-bright silver horizon
+
+  vec3 warmBlush =
+    vec3(0.95, 0.84, 0.86) * _Seasons.x +
+    vec3(0.92, 0.96, 1.00) * _Seasons.y +
+    vec3(1.05, 0.66, 0.42) * _Seasons.z +
+    vec3(0.92, 0.95, 1.02) * _Seasons.w;
+
+  vec3 sunTint =
+    vec3(1.00, 0.93, 0.78) * _Seasons.x +
+    vec3(1.04, 0.96, 0.74) * _Seasons.y +
+    vec3(1.12, 0.78, 0.48) * _Seasons.z +
+    vec3(0.94, 0.97, 1.06) * _Seasons.w;
 
   vec3 sky = mix(horizonCol, midSkyCol, smoothstep(0.0, 0.28, elev));
   sky = mix(sky, zenithCol, smoothstep(0.22, 0.88, elev));
 
-  float horizonBand = pow(1.0 - clamp(abs(n.y), 0.0, 1.0), 4.2);
-  sky = mix(sky, warmBlush, horizonBand * (0.16 + 0.22 * pow(nDotL, 2.0)));
+  float horizonBand = pow(1.0 - clamp(abs(n.y), 0.0, 1.0), 4.0);
+  sky = mix(sky, warmBlush, horizonBand * (0.18 + 0.28 * pow(nDotL, 2.0)));
 
-  // Crisp spring sun + atmospheric Mie scatter halo
-  float sunHaloWide = pow(nDotL, 9.0) * 0.26;
-  float sunHaloTight = pow(nDotL, 84.0) * 0.88;
+  float sunHaloWide = pow(nDotL, 8.0) * (0.26 + 0.16 * _Seasons.z);
+  float sunHaloTight = pow(nDotL, 80.0) * 0.88;
   float sunDisc = smoothstep(0.9989, 0.9995, nDotL);
-  sky += vec3(1.0, 0.93, 0.78) * (sunHaloWide + sunHaloTight);
-  sky = mix(sky, vec3(2.5, 2.32, 1.95), sunDisc);
+  sky += sunTint * (sunHaloWide + sunHaloTight);
+  sky = mix(sky, sunTint * 2.45, sunDisc);
   return sky;
 }
 
@@ -105,6 +148,8 @@ uniform vec3 _CameraPosition;
 uniform float _FloorDrop;
 uniform float _FloorCarry;
 uniform float _FloorCarryPrev;
+uniform vec4 _Seasons;
+uniform float _DayAmount;
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * .1031);
@@ -201,7 +246,13 @@ vec4 reset() {
   vec2 seed = gl_FragCoord.xy + vec2(fract(_Frame * 0.0173) * 19.1, fract(_Frame * 0.0117) * 37.3);
   float pick = hash12(gl_FragCoord.xy + 7.13);
   vec3 pos;
-  if (pick < 0.55) {
+  // In winter, snow spawns high across the full sky dome so flurries descend evenly everywhere
+  if (_Seasons.w > 0.5) {
+    vec3 h3 = hash32(seed);
+    float ang = h3.x * 6.2831853;
+    float rad = sqrt(h3.y) * (_Spread * 1.25);
+    pos = vec3(cos(ang) * rad, 3.2 + h3.z * 6.5, sin(ang) * rad);
+  } else if (pick < 0.55) {
     vec3 sr = sphereRandom(seed);
     sr.y *= 0.62;
     pos = _LogoPosition + vec3(0.0, 0.55, 0.0) + sr * 3.1;
@@ -232,15 +283,25 @@ void main(void) {
 
     vec2 h = hash22(gl_FragCoord.xy);
     vec3 v = _MouseAttractor - pos;
-    vec3 impulse = v * _MouseAttract * (h.x + .5) * (1. - _Rush);
+    // Winter snow responds more delicately to cursor so it stays serene and snowfall-like
+    float attractScale = mix(1.0, 0.42, _Seasons.w);
+    vec3 impulse = v * _MouseAttract * attractScale * (h.x + .5) * (1. - _Rush);
     impulse += curl(pos * _CurlFrequency) * _CurlAmplitude * (0.65 + _WindStrength * 0.55) * (h.y + .5);
-    impulse += vec3(-0.55 * _WindStrength, -0.18, -0.15 * _WindStrength) * (0.6 + h.x * 0.8) * (1. - _Rush);
+
+    // Season-aware breeze & vertical drift (gentle buoyancy for summer night fireflies, steady snow fall in winter)
+    float summerFirefly = _Seasons.y * (1.0 - _DayAmount) * step(0.5, h.x);
+    float vertDrift =
+      -0.18 * _Seasons.x +
+      mix(-0.14, 0.18, summerFirefly) * _Seasons.y +
+      -0.28 * _Seasons.z +
+      -0.88 * _Seasons.w;
+    impulse += vec3(-0.55 * _WindStrength, vertDrift, -0.15 * _WindStrength) * (0.6 + h.x * 0.8) * (1. - _Rush);
     vel = mix(impulse * _DeltaTime, vel, _Inertia);
 
     vec3 logoDelta = pos - (_LogoPosition + vec3(0.0, 0.4, 0.0));
     float ld = length(logoDelta);
     if (ld > 0.0001) {
-      vel += smoothstep(_LogoRadius * 1.9, _LogoRadius * 0.7, ld) * (logoDelta / ld) * .045;
+      vel += smoothstep(_LogoRadius * 1.9, _LogoRadius * 0.7, ld) * (logoDelta / ld) * (.045 * (1.0 - _Seasons.w * 0.7));
     }
 
     if (_Rush > 0.001) {
@@ -267,7 +328,12 @@ void main(void) {
     }
 
     age += _Aging * _AgeDeltaTime * (1. - _Rush);
-    pos.y = max(pos.y, getTerrainHeight(pos) + 0.05);
+    float terrainY = getTerrainHeight(pos);
+    // In winter, snowflakes gently melt/respawn soon after touching the snowfield
+    if (_Seasons.w > 0.5 && pos.y <= terrainY + 0.08) {
+      age += _DeltaTime * 1.8;
+    }
+    pos.y = max(pos.y, terrainY + 0.05);
     data = vec4(pos, age);
   }
 
@@ -280,7 +346,7 @@ void main(void) {
 `;
 
 // ---------------------------------------------------------------------------
-// Program 10: Spring Night Sky (Moon + Stars) <-> Spring Day Sky (Sun + Clouds)
+// Program 10: 4-Season Night Sky (Moon, Stars, Winter Aurora) <-> Day Sky (Sun, Clouds)
 // ---------------------------------------------------------------------------
 export const SKY_VERT = /* glsl */ `#version 300 es
 in vec3 aPos;
@@ -341,36 +407,59 @@ void main(void) {
   vec3 n = normalize(vNormal);
   vec3 col = getSky(n);
 
-  // Nighttime twinkling stars (fade away cleanly during daytime)
+  // Nighttime twinkling stars (extra crisp and abundant in winter night)
   float nightVis = 1.0 - smoothstep(0.05, 0.55, _DayAmount);
   if (nightVis > 0.01 && n.y > 0.04) {
     vec3 cell = floor(n * 190.0);
     float rnd = hash31(cell);
-    if (rnd > 0.992) {
+    float starThresh = mix(0.992, 0.986, _Seasons.w + _Seasons.y * 0.4);
+    if (rnd > starThresh) {
       vec3 f = fract(n * 190.0) - 0.5;
       float d = length(f);
-      float twinkle = 0.65 + 0.35 * sin(_Time * (1.5 + rnd * 5.0) + rnd * 40.0);
+      float twinkle = 0.62 + 0.38 * sin(_Time * (1.5 + rnd * 5.0) + rnd * 40.0);
       float star = smoothstep(0.24, 0.02, d) * smoothstep(0.04, 0.28, n.y) * twinkle;
-      vec3 starTint = mix(vec3(0.85, 0.90, 1.0), vec3(1.0, 0.85, 0.95), fract(rnd * 97.3));
-      col += starTint * star * 0.42 * nightVis;
+      vec3 starTint = mix(vec3(0.85, 0.92, 1.0), vec3(1.0, 0.86, 0.95), fract(rnd * 97.3));
+      col += starTint * star * (0.42 + 0.28 * _Seasons.w) * nightVis;
+    }
+
+    // Delicate ethereal aurora ribbon shimmering high in the Winter Night sky
+    if (_Seasons.w > 0.01 && n.y > 0.08) {
+      vec2 ap = n.xz / (n.y + 0.32);
+      float wave = sin(ap.x * 2.1 + _Time * 0.22 + noise2(ap * 1.4 + _Time * 0.08) * 3.0);
+      float ribbon = exp(-pow(ap.y * 0.9 - wave * 0.35 - 0.45, 2.0) * 3.8);
+      float shimmer = 0.55 + 0.45 * noise2(vec2(ap.x * 3.5 + _Time * 0.15, n.y * 4.0));
+      float elevMask = smoothstep(0.08, 0.26, n.y) * smoothstep(0.85, 0.35, n.y);
+      vec3 auroraCol = mix(vec3(0.14, 0.72, 0.62), vec3(0.32, 0.52, 0.95), smoothstep(0.18, 0.55, n.y));
+      col += auroraCol * ribbon * shimmer * elevMask * 0.26 * _Seasons.w * nightVis;
     }
   }
 
-  // Soft drifting springtime clouds during daytime
+  // Season-styled drifting daytime clouds
   float dayVis = smoothstep(0.2, 0.95, _DayAmount);
   if (dayVis > 0.01 && n.y > 0.02) {
     vec2 skyPlane = n.xz / (n.y + 0.24);
     vec2 windShift = vec2(_Time * 0.012, _Time * 0.005);
     float c1 = cloudFbm(skyPlane * 0.85 + windShift);
     float c2 = cloudFbm(skyPlane * 1.7 - windShift * 0.6 + vec2(4.2, 9.1));
-    float density = smoothstep(0.50, 0.84, c1 * 0.72 + c2 * 0.35);
-    // Fade clouds smoothly near the horizon so perspective stays seamless
+    float density = smoothstep(0.50 - 0.06 * _Seasons.w, 0.84 - 0.04 * _Seasons.y, c1 * 0.72 + c2 * 0.35);
     float horizFade = smoothstep(0.02, 0.22, n.y);
     float sunFacing = pow(max(0.0, dot(n, normalize(_SkyLightDirection))), 3.0);
-    vec3 cloudShadow = vec3(0.62, 0.72, 0.86);
-    vec3 cloudBright = vec3(1.02, 0.99, 0.97) + vec3(0.22, 0.16, 0.10) * sunFacing;
+
+    vec3 cloudShadow =
+      vec3(0.62, 0.72, 0.86) * _Seasons.x +
+      vec3(0.56, 0.70, 0.88) * _Seasons.y +
+      vec3(0.64, 0.54, 0.60) * _Seasons.z +
+      vec3(0.68, 0.75, 0.84) * _Seasons.w;
+
+    vec3 cloudBright =
+      vec3(1.02, 0.99, 0.97) * _Seasons.x +
+      vec3(1.06, 1.04, 1.00) * _Seasons.y +
+      vec3(1.08, 0.88, 0.72) * _Seasons.z +
+      vec3(0.98, 1.00, 1.04) * _Seasons.w;
+
+    cloudBright += vec3(0.22, 0.16, 0.10) * sunFacing;
     vec3 cloudCol = mix(cloudShadow, cloudBright, smoothstep(0.38, 0.82, c2 + sunFacing * 0.25));
-    col = mix(col, cloudCol, density * horizFade * 0.72 * dayVis);
+    col = mix(col, cloudCol, density * horizFade * (0.72 + 0.10 * _Seasons.y) * dayVis);
   }
 
   fragcolor = vec4(col * _IntroFade, 1.);
@@ -378,7 +467,7 @@ void main(void) {
 `;
 
 // ---------------------------------------------------------------------------
-// Program 7: Rolling Spring Meadow Terrain (Night & Day lighting)
+// Program 7: Rolling 4-Season Meadow / Autumn Field / Snowy Winter Hills
 // ---------------------------------------------------------------------------
 export const TERRAIN_VERT = /* glsl */ `#version 300 es
 in vec3 aPos;
@@ -487,12 +576,32 @@ vec3 reflection(vec3 p, vec3 n, float roughness) {
 void main(void) {
   vec2 texUV = vUV * 6.;
   vec3 baseAlbedo = texture(_AlbedoMap, texUV).rgb;
-  // Brighter lush spring meadow ground albedo in daylight
-  vec3 dayMeadowAlbedo = baseAlbedo * vec3(1.18, 1.55, 0.88) + vec3(0.03, 0.06, 0.015);
-  vec3 albedo = mix(baseAlbedo, dayMeadowAlbedo, _DayAmount);
   float roughness = texture(_RoughnessMap, texUV).r;
 
-  // Fallen cherry blossom petals concentrated naturally around the cherry tree base
+  // Season-specific ground albedos (Night / Day pair per season)
+  vec3 springNight = baseAlbedo;
+  vec3 springDay   = baseAlbedo * vec3(1.18, 1.55, 0.88) + vec3(0.03, 0.06, 0.015);
+
+  vec3 summerNight = baseAlbedo * vec3(0.76, 1.28, 0.78);
+  vec3 summerDay   = baseAlbedo * vec3(0.86, 1.65, 0.70) + vec3(0.015, 0.055, 0.01);
+
+  vec3 autumnNight = baseAlbedo * vec3(1.52, 0.98, 0.56) + vec3(0.025, 0.015, 0.005);
+  vec3 autumnDay   = baseAlbedo * vec3(1.95, 1.32, 0.58) + vec3(0.07, 0.045, 0.012);
+
+  // Powdery sparkling snow blanket in Winter
+  float snowGrain = baseAlbedo.g * 0.35 + 0.65;
+  vec3 winterNight = vec3(0.58, 0.68, 0.86) * snowGrain;
+  vec3 winterDay   = vec3(0.82, 0.88, 0.96) * (0.85 + 0.15 * snowGrain);
+
+  vec3 albedoNight =
+    springNight * _Seasons.x + summerNight * _Seasons.y +
+    autumnNight * _Seasons.z + winterNight * _Seasons.w;
+  vec3 albedoDay =
+    springDay * _Seasons.x + summerDay * _Seasons.y +
+    autumnDay * _Seasons.z + winterDay * _Seasons.w;
+  vec3 albedo = mix(albedoNight, albedoDay, _DayAmount);
+
+  // Fallen seasonal leaves/petals resting on the ground around the tree (hidden under winter snow)
   float treeDist = length(vWorld.xz - _LightPosition.xz);
   float petalRing = exp(-treeDist * treeDist / 26.0);
   vec2 cell = floor(vWorld.xz * 7.5);
@@ -501,44 +610,79 @@ void main(void) {
   float h2 = fract(sin(dot(cell, vec2(269.5, 183.3))) * 43758.5453);
   vec2 offset = (vec2(h1, h2) - 0.5) * 0.65;
   float pd = length(f - offset);
-  float petalMask = step(0.68 - petalRing * 0.42, h1) * smoothstep(0.14, 0.05, pd);
-  vec3 fallenPetalCol = mix(vec3(0.95, 0.54, 0.74), vec3(1.0, 0.88, 0.93), h2);
-  albedo = mix(albedo, fallenPetalCol, petalMask * 0.84);
+  float litterPresence = 1.0 - _Seasons.w;
+  float litterDensity = 0.68 - petalRing * (0.42 + 0.12 * _Seasons.z);
+  float petalMask = step(litterDensity, h1) * smoothstep(0.14, 0.05, pd) * litterPresence;
+
+  vec3 fallenCol =
+    mix(vec3(0.95, 0.54, 0.74), vec3(1.00, 0.88, 0.93), h2) * _Seasons.x + // Spring pink petals
+    mix(vec3(0.18, 0.52, 0.22), vec3(0.45, 0.72, 0.28), h2) * _Seasons.y + // Summer green leaves
+    mix(vec3(0.86, 0.20, 0.12), vec3(0.98, 0.62, 0.14), h2) * _Seasons.z;  // Autumn maple carpet
+  albedo = mix(albedo, fallenCol, petalMask * (0.84 * _Seasons.x + 0.55 * _Seasons.y + 0.90 * _Seasons.z));
 
   vec3 n = texture(_HeightMap, vUV).xyz;
-  n += texture(_HeightMap, vUV * 8.).xyz * _MicroNormal;
+  // Soften micro-normal in winter so snowdrifts feel pillowy and smooth
+  n += texture(_HeightMap, vUV * 8.).xyz * (_MicroNormal * mix(1.0, 0.28, _Seasons.w));
   n = normalize(n);
 
   vec3 bakeChannels = min(texture(_LightMap, vUV).xyz, vec3(1.));
   float nightScale = 1.0 - _DayAmount;
+  vec3 sunDir = normalize(_SkyLightDirection);
 
   // --- Night lighting ---
   float bakeSkySq = bakeChannels.r * bakeChannels.r * mix(1., .5, _ContentTransitionProgress);
-  vec3 nightBake = bakeSkySq * (_SkyColor * 0.95 + vec3(0.05, 0.10, 0.06));
-  nightBake += mix(bakeChannels.y, bakeChannels.z, _LightBakeChannel) * _LightColor * _LightColor * (1. - _ContentTransitionProgress);
+  vec3 nightSkyAmbient =
+    (_SkyColor * 0.95 + vec3(0.05, 0.10, 0.06)) * _Seasons.x +
+    (_SkyColor * 0.85 + vec3(0.03, 0.12, 0.07)) * _Seasons.y +
+    (_SkyColor * 0.85 + vec3(0.10, 0.06, 0.04)) * _Seasons.z +
+    (vec3(0.32, 0.48, 0.78)) * _Seasons.w;
+  vec3 nightBake = bakeSkySq * nightSkyAmbient;
+  // Tree glow illuminates ground in Spring/Summer/Autumn; softer icy moon glow in Winter
+  nightBake += mix(bakeChannels.y, bakeChannels.z, _LightBakeChannel) * _LightColor * _LightColor * (1. - _ContentTransitionProgress) * mix(1.0, 0.22, _Seasons.w);
 
-  // --- Day sunlight + sky fill + gentle dappled shade under the cherry blossom crown ---
-  vec3 sunDir = normalize(_SkyLightDirection);
+  // --- Day sunlight + sky fill + canopy dappled shade ---
   float sunDiff = max(dot(n, sunDir), 0.0);
-  float canopyShade = mix(1.0, 0.46, smoothstep(0.15, 0.85, bakeChannels.y));
-  vec3 daySun = vec3(1.18, 1.08, 0.92) * (0.28 + 0.92 * sunDiff) * canopyShade;
-  vec3 daySkyAmbient = vec3(0.26, 0.40, 0.56) * (0.45 + 0.55 * max(n.y, 0.0));
-  vec3 dayPinkDapple = vec3(0.24, 0.12, 0.17) * bakeChannels.y * 0.55;
-  vec3 dayLight = daySun + daySkyAmbient + dayPinkDapple;
+  // Bare winter branches cast a lighter shadow than leafy spring/summer/autumn crowns
+  float shadeDepth = mix(0.46, 0.84, _Seasons.w);
+  float canopyShade = mix(1.0, shadeDepth, smoothstep(0.15, 0.85, bakeChannels.y));
+  vec3 daySunTint =
+    vec3(1.18, 1.08, 0.92) * _Seasons.x +
+    vec3(1.24, 1.15, 0.92) * _Seasons.y +
+    vec3(1.26, 0.96, 0.68) * _Seasons.z +
+    vec3(1.06, 1.08, 1.14) * _Seasons.w;
+  vec3 daySkyTint =
+    vec3(0.26, 0.40, 0.56) * _Seasons.x +
+    vec3(0.24, 0.42, 0.62) * _Seasons.y +
+    vec3(0.32, 0.36, 0.50) * _Seasons.z +
+    vec3(0.34, 0.44, 0.62) * _Seasons.w;
+  vec3 daySun = daySunTint * (0.28 + 0.92 * sunDiff) * canopyShade;
+  vec3 daySkyAmbient = daySkyTint * (0.45 + 0.55 * max(n.y, 0.0));
+  vec3 dayDappleTint = (_LightColor * _LightColor) * 0.28 * bakeChannels.y * (1.0 - _Seasons.w);
+  vec3 dayLight = daySun + daySkyAmbient + dayDappleTint;
 
   vec3 lightBake = mix(nightBake, dayLight, _DayAmount);
   vec3 c = lightBake;
 
-  // Dynamic petal lightmap shines warmly at night, turns into delicate shimmer during daytime
   vec3 particleLight = texture(_ParticleLightMap, vUV).rgb;
   float particlePeak = max(particleLight.r, max(particleLight.g, particleLight.b));
   particleLight /= pow(1. + pow(particlePeak / _ParticleLightMax, 3.), 1. / 3.);
-  c += particleLight * (1. - _ContentTransitionProgress) * mix(1.0, 0.16, _DayAmount);
+  c += particleLight * (1. - _ContentTransitionProgress) * mix(1.0, 0.14, _DayAmount);
 
   c *= albedo;
-  c += fallenPetalCol * petalMask * (0.09 + petalRing * 0.24) * nightScale;
+  c += fallenCol * petalMask * (0.09 + petalRing * 0.22) * nightScale * (1.0 - _Seasons.y * 0.6);
+
+  // Subtle crystalline snow sparkle glints across the Winter snowfield
+  if (_Seasons.w > 0.02) {
+    vec2 spCell = floor(vWorld.xz * 26.0);
+    float spRand = fract(sin(dot(spCell, vec2(127.1, 311.7))) * 43758.5453);
+    vec3 viewDirSpark = normalize(_CameraPosition - vWorld);
+    float glintPhase = fract(spRand * 19.3 + dot(viewDirSpark.xz, vec2(4.1, 5.7)));
+    float sparkle = step(0.978, spRand) * smoothstep(0.82, 1.0, sin(glintPhase * 6.28318));
+    c += vec3(0.85, 0.94, 1.05) * sparkle * _Seasons.w * mix(0.55, 0.95, _DayAmount);
+  }
+
   c += reflection(vWorld, n, roughness) * 0.45 * nightScale;
-  c += cursorLamp(vWorld, n, albedo, roughness) * mix(1.0, 0.35, _DayAmount);
+  c += cursorLamp(vWorld, n, albedo, roughness) * mix(1.0, 0.30, _DayAmount);
 
   float dist = distance(vWorld, _CameraPosition);
   float fog = min(dist * _FogDensity * mix(1.0, 0.48, _DayAmount), 1.);
@@ -556,7 +700,7 @@ void main(void) {
 `;
 
 // ---------------------------------------------------------------------------
-// Instanced 3D Swaying Grass Blades (60,000 blades, Night & Day)
+// Instanced 3D Swaying Grass Blades (60k blades: lush Summer -> golden Autumn -> snow-buried Winter)
 // ---------------------------------------------------------------------------
 export const GRASS_VERT = /* glsl */ `#version 300 es
 in vec3 aPos;
@@ -578,6 +722,7 @@ uniform float _Time;
 uniform float _WindStrength;
 uniform vec3 _CursorLamp;
 uniform float _CursorLampOn;
+uniform vec4 _Seasons;
 
 void main(void) {
   vec2 baseXZ = aInstancePos.xy;
@@ -587,10 +732,25 @@ void main(void) {
   float groundY = (_TerrainWorld * vec4(localT.x, nh.w, localT.z, 1.0)).y;
 
   float t = aPos.y;
-  float bladeH = aInstancePos.z;
+  float phase = aInstanceMeta.z;
+
+  // Season blade growth: tallest lush summer meadow -> graceful autumn reeds -> mostly snow-covered winter
+  float winterSurvivor = step(0.87, fract(phase * 13.37 + aInstanceMeta.y * 7.13)) * 0.48;
+  float seasonScale =
+    1.00 * _Seasons.x +
+    1.18 * _Seasons.y +
+    1.06 * _Seasons.z +
+    winterSurvivor * _Seasons.w;
+
+  // Cull snow-buried blades off-screen cleanly for extra winter GPU speed
+  if (seasonScale < 0.04) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+
+  float bladeH = aInstancePos.z * seasonScale;
   float yaw = aInstancePos.w;
   float lean = aInstanceMeta.x;
-  float phase = aInstanceMeta.z;
 
   float gust1 = sin(_Time * (1.35 + _WindStrength * 0.55) + baseXZ.x * 0.42 + baseXZ.y * 0.28 + phase);
   float gust2 = cos(_Time * (2.2 + _WindStrength * 0.8) - baseXZ.x * 0.85 + baseXZ.y * 0.65);
@@ -663,21 +823,43 @@ uniform int _DebugMode;
 ${SKY_INCLUDE}
 
 void main(void) {
-  // Night vs sunlit spring grass palette
-  vec3 nightRoot = vec3(0.04, 0.13, 0.06);
-  vec3 nightTip = mix(vec3(0.18, 0.48, 0.20), vec3(0.30, 0.56, 0.24), vHueShift);
+  // Seasonal grass palettes (Night / Day pairs)
+  vec3 sprNRoot = vec3(0.04, 0.13, 0.06);
+  vec3 sprNTip  = mix(vec3(0.18, 0.48, 0.20), vec3(0.30, 0.56, 0.24), vHueShift);
+  vec3 sprDRoot = vec3(0.045, 0.14, 0.035);
+  vec3 sprDTip  = mix(vec3(0.18, 0.44, 0.095), vec3(0.34, 0.56, 0.13), vHueShift);
 
-  vec3 dayRoot = vec3(0.045, 0.14, 0.035);
-  vec3 dayTip = mix(vec3(0.18, 0.44, 0.095), vec3(0.34, 0.56, 0.13), vHueShift);
+  vec3 sumNRoot = vec3(0.025, 0.11, 0.045);
+  vec3 sumNTip  = mix(vec3(0.12, 0.46, 0.16), vec3(0.24, 0.58, 0.18), vHueShift);
+  vec3 sumDRoot = vec3(0.025, 0.13, 0.03);
+  vec3 sumDTip  = mix(vec3(0.11, 0.42, 0.08), vec3(0.26, 0.56, 0.11), vHueShift);
+
+  vec3 autNRoot = vec3(0.12, 0.075, 0.03);
+  vec3 autNTip  = mix(vec3(0.46, 0.30, 0.11), vec3(0.62, 0.42, 0.14), vHueShift);
+  vec3 autDRoot = vec3(0.14, 0.09, 0.035);
+  vec3 autDTip  = mix(vec3(0.48, 0.34, 0.10), vec3(0.66, 0.46, 0.14), vHueShift);
+
+  // Sparse frosted winter stems with icy white tips poking through snow
+  vec3 winNRoot = vec3(0.28, 0.32, 0.40);
+  vec3 winNTip  = mix(vec3(0.55, 0.62, 0.74), vec3(0.76, 0.84, 0.94), vHueShift);
+  vec3 winDRoot = vec3(0.34, 0.32, 0.30);
+  vec3 winDTip  = mix(vec3(0.68, 0.72, 0.78), vec3(0.88, 0.92, 0.96), vHueShift);
+
+  vec3 nightRoot = sprNRoot * _Seasons.x + sumNRoot * _Seasons.y + autNRoot * _Seasons.z + winNRoot * _Seasons.w;
+  vec3 nightTip  = sprNTip  * _Seasons.x + sumNTip  * _Seasons.y + autNTip  * _Seasons.z + winNTip  * _Seasons.w;
+  vec3 dayRoot   = sprDRoot * _Seasons.x + sumDRoot * _Seasons.y + autDRoot * _Seasons.z + winDRoot * _Seasons.w;
+  vec3 dayTip    = sprDTip  * _Seasons.x + sumDTip  * _Seasons.y + autDTip  * _Seasons.z + winDTip  * _Seasons.w;
 
   vec3 rootCol = mix(nightRoot, dayRoot, _DayAmount);
-  vec3 tipCol = mix(nightTip, dayTip, _DayAmount);
-  vec3 albedo = mix(rootCol, tipCol, smoothstep(0.0, 1.0, vHeightFrac));
+  vec3 tipCol  = mix(nightTip,  dayTip,  _DayAmount);
+  vec3 albedo  = mix(rootCol, tipCol, smoothstep(0.0, 1.0, vHeightFrac));
 
-  // Occasional fallen sakura petal nestled among the swaying grass
-  if (vPetalFlag > 0.5) {
-    vec3 blossomTip = mix(vec3(1.0, 0.56, 0.76), vec3(1.0, 0.88, 0.94), vHueShift);
-    albedo = mix(albedo, blossomTip, smoothstep(0.45, 0.9, vHeightFrac));
+  // Occasional fallen sakura petal (spring) or crimson maple leaf (autumn) nestled in the grass
+  if (vPetalFlag > 0.5 && (_Seasons.x + _Seasons.z) > 0.05) {
+    vec3 springTip = mix(vec3(1.0, 0.56, 0.76), vec3(1.0, 0.88, 0.94), vHueShift);
+    vec3 autumnTip = mix(vec3(0.92, 0.22, 0.12), vec3(1.0, 0.60, 0.14), vHueShift);
+    vec3 accent = (springTip * _Seasons.x + autumnTip * _Seasons.z) / max(_Seasons.x + _Seasons.z, 0.001);
+    albedo = mix(albedo, accent, smoothstep(0.45, 0.9, vHeightFrac) * (_Seasons.x + _Seasons.z));
   }
 
   vec3 bake = min(texture(_LightMap, vTerrainUV).xyz, vec3(1.0));
@@ -687,27 +869,37 @@ void main(void) {
 
   // --- Night lighting ---
   float bakeSkySq = bake.r * bake.r;
-  vec3 nightSky = bakeSkySq * (_SkyColor * 0.72 + vec3(0.08, 0.22, 0.11));
+  vec3 nightSky = bakeSkySq * (_SkyColor * 0.76 + vec3(0.08, 0.18, 0.11) * (1.0 - _Seasons.w) + vec3(0.14, 0.22, 0.36) * _Seasons.w);
   float moonBacklit = pow(max(0.0, dot(viewDir, sunDir)), 3.0) * vHeightFrac * 0.22;
-  nightSky += (_SkyColor * 0.7 + vec3(0.20, 0.38, 0.20)) * moonBacklit;
-  vec3 nightTree = bake.y * _LightColor * _LightColor * (0.85 + 0.65 * vHeightFrac);
+  nightSky += (_SkyColor * 0.75 + vec3(0.18, 0.30, 0.20)) * moonBacklit;
+  vec3 nightTree = bake.y * _LightColor * _LightColor * (0.85 + 0.65 * vHeightFrac) * mix(1.0, 0.25, _Seasons.w);
   vec3 nightTotal = nightSky + nightTree;
 
-  // --- Day sunlit meadow lighting + warm green translucency + soft shade under cherry tree ---
-  float canopyShade = mix(1.0, 0.44, smoothstep(0.15, 0.85, bake.y));
+  // --- Day sunlight + translucent grass glow ---
+  float shadeDepth = mix(0.44, 0.82, _Seasons.w);
+  float canopyShade = mix(1.0, shadeDepth, smoothstep(0.15, 0.85, bake.y));
   float sunWrap = max(dot(vNormal, sunDir) * 0.55 + 0.45, 0.0);
   float sunTranslucency = pow(max(0.0, dot(viewDir, sunDir)), 3.5) * vHeightFrac * canopyShade;
-  vec3 daySun = vec3(1.18, 1.06, 0.86) * (0.35 + 0.85 * sunWrap) * canopyShade;
+  vec3 daySunTint =
+    vec3(1.18, 1.06, 0.86) * _Seasons.x +
+    vec3(1.24, 1.14, 0.88) * _Seasons.y +
+    vec3(1.26, 0.94, 0.64) * _Seasons.z +
+    vec3(1.04, 1.08, 1.14) * _Seasons.w;
+  vec3 daySun = daySunTint * (0.35 + 0.85 * sunWrap) * canopyShade;
   vec3 daySkyFill = vec3(0.24, 0.38, 0.54) * (0.45 + 0.55 * vHeightFrac);
-  vec3 daySSS = vec3(0.65, 0.82, 0.28) * sunTranslucency * 0.55;
-  vec3 dayPinkFilter = vec3(0.22, 0.10, 0.15) * bake.y * 0.45;
-  vec3 dayTotal = daySun + daySkyFill + daySSS + dayPinkFilter;
+  vec3 sssTint =
+    vec3(0.65, 0.82, 0.28) * (_Seasons.x + _Seasons.y) +
+    vec3(0.88, 0.56, 0.18) * _Seasons.z +
+    vec3(0.75, 0.85, 0.98) * _Seasons.w;
+  vec3 daySSS = sssTint * sunTranslucency * 0.55;
+  vec3 dayFilter = (_LightColor * _LightColor) * 0.22 * bake.y * (1.0 - _Seasons.w);
+  vec3 dayTotal = daySun + daySkyFill + daySSS + dayFilter;
 
   vec3 particleLight = texture(_ParticleLightMap, vTerrainUV).rgb;
   float peak = max(particleLight.r, max(particleLight.g, particleLight.b));
   particleLight /= pow(1.0 + pow(peak / _ParticleLightMax, 3.0), 1.0 / 3.0);
 
-  vec3 lighting = mix(nightTotal, dayTotal, _DayAmount) + particleLight * mix(1.15, 0.15, _DayAmount);
+  vec3 lighting = mix(nightTotal, dayTotal, _DayAmount) + particleLight * mix(1.15, 0.14, _DayAmount);
   vec3 col = lighting * albedo * rootAO;
 
   if (_CursorLampOn > 0.001) {
@@ -717,7 +909,7 @@ void main(void) {
     float att = _CursorLampIntensity / pow(1.0 + d * d / rr, 2.0);
     float wrap = max(dot(vNormal, L / max(d, 1e-4)) * 0.5 + 0.5, 0.0);
     vec3 lampCol = mix(_CursorLampColor * _CursorLampColor, vec3(1.0, 0.94, 0.82), _DayAmount);
-    col += albedo * lampCol * att * wrap * _CursorLampOn * (0.45 + 0.75 * vHeightFrac) * mix(1.0, 0.32, _DayAmount);
+    col += albedo * lampCol * att * wrap * _CursorLampOn * (0.45 + 0.75 * vHeightFrac) * mix(1.0, 0.30, _DayAmount);
   }
 
   float dist = distance(vWorld, _CameraPosition);
@@ -734,7 +926,7 @@ void main(void) {
 `;
 
 // ---------------------------------------------------------------------------
-// Grounded 3D Cherry Blossom Tree (Night glow <-> Sunlit Spring Blossoms)
+// Grounded 3D Tree Trunk & Branches (with Winter Snow Accumulation on Branch Tops!)
 // ---------------------------------------------------------------------------
 export const TREE_VERT = /* glsl */ `#version 300 es
 in vec3 aPos;
@@ -749,26 +941,20 @@ uniform float _WindStrength;
 out vec3 vWorldPos;
 out vec3 vNormal;
 out vec4 vColor;
-out float vCanopy;
 
 void main(void) {
   vec3 local = aPos;
-  float canopy = aColor.a;
-
   float hFactor = smoothstep(0.4, 4.8, local.y);
   float swayPhase = _Time * (1.15 + _WindStrength * 0.4) + local.x * 0.9 + local.z * 0.7;
   float sway = sin(swayPhase) * 0.055 * (0.45 + _WindStrength * 0.85) * hFactor;
-  float flutter = cos(_Time * 2.4 + local.x * 2.7 - local.y * 2.1 + local.z * 2.3) * 0.025 * (0.4 + _WindStrength * 0.6) * canopy;
 
-  local.x += sway + flutter;
-  local.y += sin(swayPhase * 0.7 + local.x) * 0.015 * canopy;
-  local.z += sway * 0.45 - flutter * 0.6;
+  local.x += sway;
+  local.z += sway * 0.45;
 
   vec4 world = _World * vec4(local, 1.0);
   vWorldPos = world.xyz;
   vNormal = normalize((_World * vec4(aNormal, 0.0)).xyz);
   vColor = aColor;
-  vCanopy = canopy;
   gl_Position = _ViewProjection * world;
 }
 `;
@@ -779,7 +965,6 @@ precision highp float;
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec4 vColor;
-in float vCanopy;
 
 uniform vec3 _CameraPosition;
 uniform vec3 _LightPosition;
@@ -798,56 +983,35 @@ void main(void) {
 
   float sunDiff = max(dot(N, Lsun), 0.0);
   float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  float crownDist = length(_LightPosition - vWorldPos);
+  float crownAtt = 1.0 / (1.0 + crownDist * crownDist * 0.28);
+  float crownWrap = max(dot(N, Lcrown) * 0.5 + 0.5, 0.0);
+  float upLight = max(N.y * 0.5 + 0.5, 0.0);
 
-  vec3 col;
-  if (vCanopy < 0.05) {
-    // --- Night bark ---
-    vec3 barkNightBase = vColor.rgb * 0.62;
-    float crownDist = length(_LightPosition - vWorldPos);
-    float crownAtt = 1.0 / (1.0 + crownDist * crownDist * 0.28);
-    float crownWrap = max(dot(N, Lcrown) * 0.5 + 0.5, 0.0);
-    float upLight = max(N.y * 0.5 + 0.5, 0.0);
+  // Night bark lighting
+  vec3 barkNightBase = vColor.rgb * 0.62;
+  vec3 nightBark = barkNightBase * (_SkyColor * 0.18 + vec3(0.04, 0.03, 0.05))
+    + barkNightBase * _SkyColor * (sunDiff * 0.42 + rim * 0.48)
+    + barkNightBase * _LightColor * _LightColor * (crownWrap * crownAtt * 0.92 + upLight * 0.22) * (1.0 - _Seasons.w * 0.65);
 
-    vec3 nightBark = barkNightBase * (_SkyColor * 0.16 + vec3(0.04, 0.025, 0.05))
-      + barkNightBase * _SkyColor * (sunDiff * 0.42 + rim * 0.45)
-      + barkNightBase * _LightColor * _LightColor * (crownWrap * crownAtt * 0.95 + upLight * 0.22);
+  // Day bark lighting
+  vec3 barkDayBase = vColor.rgb * vec3(0.92, 0.80, 0.72);
+  float upperShade = mix(0.55, 1.0, smoothstep(2.2, 0.0, crownDist) + _Seasons.w * 0.5);
+  vec3 dayBark = barkDayBase * (
+    vec3(1.15, 1.05, 0.92) * (sunDiff * 0.85 * upperShade)
+    + vec3(0.28, 0.38, 0.52) * (0.42 + 0.35 * upLight)
+    + (_LightColor * _LightColor) * 0.32 * crownAtt * (1.0 - _Seasons.w)
+  );
 
-    // --- Day warm sunlit cherry bark with cool sky shadow fill ---
-    vec3 barkDayBase = vColor.rgb * vec3(0.92, 0.80, 0.72);
-    float upperShade = mix(0.55, 1.0, smoothstep(2.2, 0.0, crownDist));
-    vec3 dayBark = barkDayBase * (
-      vec3(1.15, 1.05, 0.92) * (sunDiff * 0.85 * upperShade)
-      + vec3(0.28, 0.38, 0.52) * (0.42 + 0.35 * upLight)
-      + vec3(0.42, 0.24, 0.30) * crownAtt * 0.4
-    );
+  vec3 col = mix(nightBark, dayBark, _DayAmount);
 
-    col = mix(nightBark, dayBark, _DayAmount);
-  } else {
-    vec3 blossomCol = vColor.rgb;
-    vec3 p3 = vWorldPos * 4.8;
-    float dapple = 0.5 + 0.5 * sin(p3.x + cos(p3.y * 1.3)) * cos(p3.z + sin(p3.x * 1.1));
-    float micro = 0.5 + 0.5 * sin(p3.x * 2.7 - p3.z * 2.3 + p3.y * 2.1);
-    float textureMod = 0.72 + 0.28 * dapple + 0.14 * micro;
-
-    float wrapSun = dot(N, Lsun) * 0.5 + 0.5;
-    float upShade = smoothstep(-0.65, 0.85, N.y);
-
-    // --- Night glowing sakura canopy ---
-    vec3 nightShadow = vec3(0.42, 0.12, 0.28);
-    vec3 nightBase = mix(nightShadow, blossomCol, 0.35 + 0.65 * upShade) * textureMod;
-    vec3 nightCanopy = nightBase * (0.36 + 0.38 * wrapSun)
-      + blossomCol * (0.18 + 0.26 * vCanopy) * (0.55 + 0.45 * upShade) * textureMod
-      + vec3(1.0, 0.82, 0.92) * rim * (0.18 + 0.32 * sunDiff);
-
-    // --- Day sunlit pastel sakura canopy (crisp sunlight + soft rose-violet shadows + translucency) ---
-    vec3 dayShadow = vec3(0.68, 0.36, 0.54);
-    vec3 dayBright = mix(blossomCol, vec3(1.0, 0.92, 0.96), 0.25);
-    vec3 dayBase = mix(dayShadow, dayBright, 0.28 + 0.72 * (0.55 * wrapSun + 0.45 * upShade)) * (0.82 + 0.22 * dapple);
-    float backlit = pow(max(0.0, dot(-V, Lsun)), 3.0) * 0.35;
-    vec3 dayCanopy = dayBase * (vec3(0.32, 0.38, 0.50) + vec3(0.95, 0.88, 0.82) * (0.25 + 0.75 * wrapSun))
-      + vec3(1.0, 0.78, 0.88) * (backlit + rim * 0.14);
-
-    col = mix(nightCanopy, dayCanopy, _DayAmount);
+  // Winter snow piling softly on upward-facing top surfaces of branches and trunk crooks
+  if (_Seasons.w > 0.01) {
+    float snowNoise = 0.5 + 0.5 * sin(vWorldPos.x * 7.5 + vWorldPos.z * 6.3) * cos(vWorldPos.y * 5.2);
+    float snowMask = smoothstep(0.24, 0.68, N.y + (snowNoise - 0.5) * 0.22) * _Seasons.w;
+    vec3 snowNight = vec3(0.55, 0.70, 0.96) * (0.42 + 0.45 * sunDiff + 0.38 * rim);
+    vec3 snowDay   = vec3(0.94, 0.97, 1.02) * (0.58 + 0.52 * sunDiff) + vec3(0.16, 0.24, 0.38) * (1.0 - sunDiff);
+    col = mix(col, mix(snowNight, snowDay, _DayAmount), snowMask * 0.95);
   }
 
   float dist = distance(vWorldPos, _CameraPosition);
@@ -860,7 +1024,7 @@ void main(void) {
 `;
 
 // ---------------------------------------------------------------------------
-// Instanced 3D Sakura Blossom Cluster Cards (3,000+ lacy 5-petal sprigs)
+// Instanced 5,800 Seasonal Canopy Sprigs (Sakura -> Lush Green Leaves -> Maple -> Bare Winter)
 // ---------------------------------------------------------------------------
 export const BLOSSOM_VERT = /* glsl */ `#version 300 es
 in vec2 aCorner;
@@ -873,16 +1037,30 @@ uniform vec3 _CameraRight;
 uniform vec3 _CameraUp;
 uniform float _Time;
 uniform float _WindStrength;
+uniform vec4 _Seasons;
 
 out vec2 vUV;
-out vec3 vColor;
+out vec3 vBaseSeedColor;
 out float vSeed;
 out vec3 vWorldPos;
+out float vShedAlpha;
 
 void main(void) {
   vec3 local = aInstPosSize.xyz;
-  float size = aInstPosSize.w;
   float seed = aInstColorRot.w;
+
+  // Staggered graceful leaf shedding into bare branches during Winter
+  float shedStart = 0.04 + fract(seed * 7.13) * 0.52;
+  float shedMask = 1.0 - smoothstep(shedStart, shedStart + 0.38, _Seasons.w);
+  if (shedMask < 0.02) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vShedAlpha = 0.0;
+    return;
+  }
+
+  // Summer foliage grows fuller & denser; winter sprigs shrink smoothly as they shed
+  float seasonSize = (1.0 + 0.24 * _Seasons.y + 0.08 * _Seasons.z) * (0.35 + 0.65 * shedMask);
+  float size = aInstPosSize.w * seasonSize;
 
   float hFactor = smoothstep(0.4, 4.8, local.y);
   float swayPhase = _Time * (1.15 + _WindStrength * 0.4) + local.x * 0.9 + local.z * 0.7;
@@ -890,7 +1068,7 @@ void main(void) {
   float flutter = sin(_Time * (2.6 + fract(seed) * 1.5) + seed * 23.0) * 0.032 * (0.45 + _WindStrength * 0.65);
 
   local.x += sway + flutter;
-  local.y += cos(_Time * 2.1 + seed * 17.0) * 0.018;
+  local.y += cos(_Time * 2.1 + seed * 17.0) * 0.018 - (1.0 - shedMask) * 0.22;
   local.z += sway * 0.45 - flutter * 0.5;
 
   vec3 centerWorld = (_World * vec4(local, 1.0)).xyz;
@@ -903,9 +1081,10 @@ void main(void) {
   gl_Position = _ViewProjection * vec4(worldPos, 1.0);
 
   vUV = aCorner;
-  vColor = aInstColorRot.rgb;
+  vBaseSeedColor = aInstColorRot.rgb;
   vSeed = seed;
   vWorldPos = worldPos;
+  vShedAlpha = shedMask;
 }
 `;
 
@@ -913,9 +1092,10 @@ export const BLOSSOM_FRAG = /* glsl */ `#version 300 es
 precision highp float;
 
 in vec2 vUV;
-in vec3 vColor;
+in vec3 vBaseSeedColor;
 in float vSeed;
 in vec3 vWorldPos;
+in float vShedAlpha;
 
 uniform vec3 _CameraPosition;
 uniform vec3 _LightPosition;
@@ -925,6 +1105,7 @@ layout(location = 0) out vec4 fragColor;
 
 ${SKY_INCLUDE}
 
+// Spring: 5-petal sakura flower
 float sakuraFlower(vec2 p, float radius) {
   float r = length(p);
   float a = atan(p.y, p.x);
@@ -932,33 +1113,76 @@ float sakuraFlower(vec2 p, float radius) {
   return smoothstep(radius * petals, radius * petals * 0.72, r);
 }
 
+// Summer: lush pointed broadleaf oval leaf
+float summerLeaf(vec2 p, float angle, float radius) {
+  float cs = cos(angle), sn = sin(angle);
+  vec2 q = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+  float taper = mix(0.65, 1.05, smoothstep(-radius, radius * 0.4, q.y));
+  float d = length(vec2(q.x * 1.55 / max(taper, 0.3), q.y));
+  return smoothstep(radius, radius * 0.70, d);
+}
+
+// Autumn: sharp 5-pointed maple leaf star
+float mapleLeaf(vec2 p, float radius) {
+  float r = length(p);
+  float a = atan(p.y, p.x);
+  float star = 0.56 + 0.44 * pow(0.5 + 0.5 * cos(5.0 * a - 1.57), 1.45);
+  return smoothstep(radius * star, radius * star * 0.70, r);
+}
+
 void main(void) {
-  float f0 = sakuraFlower(vUV - vec2( 0.00,  0.22), 0.52);
-  float f1 = sakuraFlower(vUV - vec2(-0.32, -0.22), 0.48);
-  float f2 = sakuraFlower(vUV - vec2( 0.34, -0.18), 0.46);
-  float alpha = max(f0, max(f1, f2));
+  if (vShedAlpha < 0.05) discard;
 
-  if (alpha < 0.18) discard;
+  vec2 p0 = vUV - vec2( 0.00,  0.22);
+  vec2 p1 = vUV - vec2(-0.32, -0.22);
+  vec2 p2 = vUV - vec2( 0.34, -0.18);
 
-  float c0 = smoothstep(0.16, 0.02, length(vUV - vec2( 0.00,  0.22)));
-  float c1 = smoothstep(0.14, 0.02, length(vUV - vec2(-0.32, -0.22)));
-  float c2 = smoothstep(0.14, 0.02, length(vUV - vec2( 0.34, -0.18)));
+  float springA = max(sakuraFlower(p0, 0.52), max(sakuraFlower(p1, 0.48), sakuraFlower(p2, 0.46)));
+  float summerA = max(summerLeaf(p0, 0.2, 0.62), max(summerLeaf(p1, -0.8, 0.58), summerLeaf(p2, 0.9, 0.56)));
+  float autumnA = max(mapleLeaf(p0, 0.60), max(mapleLeaf(p1, 0.54), mapleLeaf(p2, 0.52)));
+
+  float activeLeafWeight = max(_Seasons.x + _Seasons.y + _Seasons.z, 0.001);
+  float alpha = (springA * _Seasons.x + summerA * _Seasons.y + autumnA * _Seasons.z) / activeLeafWeight;
+  alpha *= vShedAlpha;
+
+  if (alpha < 0.20) discard;
+
+  float c0 = smoothstep(0.16, 0.02, length(p0));
+  float c1 = smoothstep(0.14, 0.02, length(p1));
+  float c2 = smoothstep(0.14, 0.02, length(p2));
   float centerMask = clamp(c0 + c1 + c2, 0.0, 1.0);
 
   vec3 fromCenter = normalize(vWorldPos - _LightPosition);
   float sunSide = dot(fromCenter, normalize(_SkyLightDirection)) * 0.5 + 0.5;
   float topGrad = smoothstep(-0.8, 0.85, fromCenter.y);
+  float toneVar = fract(vSeed * 3.71);
 
-  // Night luminous blossoms
-  vec3 nightPetal = mix(vColor * vec3(0.86, 0.58, 0.74), vColor * vec3(1.12, 1.06, 1.10), 0.35 + 0.45 * sunSide + 0.2 * topGrad);
-  nightPetal = mix(nightPetal, vec3(0.82, 0.26, 0.48), centerMask * 0.58);
-  vec3 nightCol = nightPetal * (0.62 + 0.34 * topGrad + 0.16 * sunSide);
+  // --- Spring sakura palette ---
+  vec3 sprN = mix(vBaseSeedColor * vec3(0.86, 0.58, 0.74), vBaseSeedColor * vec3(1.12, 1.06, 1.10), 0.35 + 0.45 * sunSide + 0.2 * topGrad);
+  sprN = mix(sprN, vec3(0.82, 0.26, 0.48), centerMask * 0.58) * (0.62 + 0.34 * topGrad + 0.16 * sunSide);
+  vec3 sprD = mix(vBaseSeedColor * vec3(0.76, 0.46, 0.62), mix(vBaseSeedColor, vec3(1.0, 0.96, 0.98), 0.35), 0.25 + 0.52 * sunSide + 0.23 * topGrad);
+  sprD = mix(sprD, vec3(0.86, 0.24, 0.46), centerMask * 0.65) * (0.58 + 0.46 * sunSide + 0.24 * topGrad) * vec3(1.04, 0.99, 0.98);
 
-  // Day sunlit spring cherry blossoms: crisp pink-to-white sunlit blooms with warm golden-pink highlight & soft shade
-  vec3 dayPetal = mix(vColor * vec3(0.76, 0.46, 0.62), mix(vColor, vec3(1.0, 0.96, 0.98), 0.35), 0.25 + 0.52 * sunSide + 0.23 * topGrad);
-  dayPetal = mix(dayPetal, vec3(0.86, 0.24, 0.46), centerMask * 0.65);
-  vec3 dayCol = dayPetal * (0.58 + 0.46 * sunSide + 0.24 * topGrad) * vec3(1.04, 0.99, 0.98);
+  // --- Summer lush emerald / lime broadleaf palette ---
+  vec3 sumDeep   = vec3(0.06, 0.28, 0.11);
+  vec3 sumMid    = vec3(0.16, 0.52, 0.17);
+  vec3 sumBright = vec3(0.42, 0.74, 0.22);
+  vec3 sumBase   = mix(sumDeep, mix(sumMid, sumBright, toneVar), 0.25 + 0.45 * topGrad + 0.30 * sunSide);
+  vec3 sumN      = sumBase * (0.34 + 0.36 * topGrad + 0.32 * sunSide) + vec3(0.08, 0.24, 0.12) * sunSide * 0.45;
+  vec3 sumD      = sumBase * (0.48 + 0.54 * sunSide + 0.28 * topGrad) * vec3(1.06, 1.02, 0.88);
 
+  // --- Autumn blazing crimson / scarlet / amber / gold maple palette ---
+  vec3 autCrimson = vec3(0.78, 0.10, 0.08);
+  vec3 autOrange  = vec3(0.96, 0.34, 0.08);
+  vec3 autGold    = vec3(1.00, 0.68, 0.14);
+  vec3 autBase    = toneVar < 0.52
+    ? mix(autCrimson, autOrange, toneVar / 0.52)
+    : mix(autOrange, autGold, (toneVar - 0.52) / 0.48);
+  vec3 autN = autBase * (0.46 + 0.42 * topGrad + 0.24 * sunSide);
+  vec3 autD = autBase * (0.52 + 0.52 * sunSide + 0.24 * topGrad) * vec3(1.08, 0.96, 0.86);
+
+  vec3 nightCol = (sprN * _Seasons.x + sumN * _Seasons.y + autN * _Seasons.z) / activeLeafWeight;
+  vec3 dayCol   = (sprD * _Seasons.x + sumD * _Seasons.y + autD * _Seasons.z) / activeLeafWeight;
   vec3 col = mix(nightCol, dayCol, _DayAmount);
 
   float dist = distance(vWorldPos, _CameraPosition);
@@ -971,7 +1195,7 @@ void main(void) {
 `;
 
 // ---------------------------------------------------------------------------
-// Program 3: Radial Volumetric Sakura Halo behind the Cherry Tree Crown
+// Program 3: Radial Volumetric Crown Halo (tinted dynamically per season)
 // ---------------------------------------------------------------------------
 export const GLOW_VERT = /* glsl */ `#version 300 es
 in vec3 aPos;
@@ -1001,13 +1225,15 @@ uniform sampler2D _Texture;
 uniform float _Opacity;
 uniform float _Additive;
 uniform float _RayDistance;
+uniform vec3 _Tint;
 
 in vec2 vUV;
 layout(location = 0) out vec4 fragColor;
 
 vec4 ts(vec2 uv) {
   float a = smoothstep(1., 0.45, length(uv * 2. - 1.));
-  return vec4(texture(_Texture, uv).rgb, a);
+  float luma = dot(texture(_Texture, uv).rgb, vec3(0.35, 0.45, 0.20));
+  return vec4(_Tint * luma * 1.45, a);
 }
 
 float IGN(vec2 coord) {
@@ -1035,7 +1261,7 @@ void main(void) {
 `;
 
 // ---------------------------------------------------------------------------
-// Program 1: Fluttering Sakura Petals (Continuous Additive Night <-> Premultiplied Crisp Day)
+// Program 1: 4-Season Particles (Sakura Petals -> Green Leaves/Fireflies -> Maple Leaves -> Snowflakes)
 // ---------------------------------------------------------------------------
 export const PARTICLE_VERT = /* glsl */ `#version 300 es
 in vec4 aData;
@@ -1046,6 +1272,7 @@ out float vSpin;
 out float vTumble;
 out float vTrail;
 out float vNearFade;
+out float vFirefly;
 
 uniform sampler2D _Positions0;
 uniform sampler2D _Positions1;
@@ -1056,6 +1283,7 @@ uniform mat4 _ViewProjection2;
 
 uniform float _Time;
 uniform float _DayAmount;
+uniform vec4 _Seasons;
 uniform float _IntroBrightness;
 uniform float _PointSize;
 uniform float _ScreenHeight;
@@ -1082,35 +1310,48 @@ void main(void) {
   float age = data0.w;
   float trail = aData.z * 0.5;
   float sizeRand = 0.42 + 0.72 * fract(sin(dot(aData.xy, vec2(127.1, 311.7))) * 43758.5453);
+  float seed = fract(sin(dot(aData.xy, vec2(269.5, 183.3))) * 43758.5453);
   float life = smoothstep(.5, .38, abs(age - .5));
-  float size = life * sizeRand * mix(1.25, 0.55, trail);
+
+  // Autumn maple leaves slightly larger; winter snowflakes soft & varied
+  float seasonSize = 1.0 * _Seasons.x + 1.06 * _Seasons.y + 1.24 * _Seasons.z + 0.92 * _Seasons.w;
+  float size = life * sizeRand * seasonSize * mix(1.25, 0.55, trail);
 
   float nearFade = smoothstep(0.55, 2.1, gl_Position.w);
-  gl_PointSize = clamp(size * _PointSize * _ScreenHeight / max(gl_Position.w, 0.65), 0.0, 36.0);
+  gl_PointSize = clamp(size * _PointSize * _ScreenHeight / max(gl_Position.w, 0.65), 0.0, 38.0);
   if (size <= 0.001 || gl_Position.w <= 0.45) gl_Position = vec4(2., 2., 2., 1.);
 
-  float seed = fract(sin(dot(aData.xy, vec2(269.5, 183.3))) * 43758.5453);
+  // Summer night firefly pulse for ~48% of particles
+  float isFirefly = _Seasons.y * (1.0 - _DayAmount) * step(0.52, seed);
+  float fireflyPulse = 0.45 + 0.55 * sin(_Time * (3.2 + seed * 3.5) + seed * 41.0);
+  vFirefly = isFirefly;
+
+  // Night luminous palette (supplied via _Color0..2, modulated for firefly twinkle)
   vec3 c0 = _Color0 * _Color0;
   vec3 c1 = _Color1 * _Color1;
   vec3 c2 = _Color2 * _Color2;
-  vec3 c = seed < 0.5
-    ? mix(c0, c1, seed * 2.0)
-    : mix(c1, c2, (seed - 0.5) * 2.0);
+  vec3 c = seed < 0.5 ? mix(c0, c1, seed * 2.0) : mix(c1, c2, (seed - 0.5) * 2.0);
+  c = mix(c, vec3(0.92, 1.05, 0.30) * (1.1 + 0.8 * fireflyPulse), isFirefly);
 
-  // Night luminous additive color
   float trailFade = mix(1.45, 0.26, pow(trail, 0.75)) * nearFade;
   vColor = vec4(c * (_Brightness * _IntroBrightness * trailFade), 1.);
 
-  // Day sunlit crisp sakura petal color (rich pink, soft pink, white-pink)
-  vec3 dc0 = vec3(0.95, 0.34, 0.58);
-  vec3 dc1 = vec3(1.00, 0.66, 0.80);
-  vec3 dc2 = vec3(1.00, 0.91, 0.95);
-  vec3 dc = seed < 0.5
-    ? mix(dc0, dc1, seed * 2.0)
-    : mix(dc1, dc2, (seed - 0.5) * 2.0);
-  vDayColor = dc * (0.92 + 0.22 * sin(_Time * 2.2 + seed * 19.0));
+  // Day crisp seasonal particle palettes (sakura pink / summer green leaves / autumn crimson-gold / winter snow)
+  vec3 dSpr = seed < 0.5
+    ? mix(vec3(0.95, 0.34, 0.58), vec3(1.00, 0.66, 0.80), seed * 2.0)
+    : mix(vec3(1.00, 0.66, 0.80), vec3(1.00, 0.91, 0.95), (seed - 0.5) * 2.0);
+  vec3 dSum = seed < 0.5
+    ? mix(vec3(0.10, 0.46, 0.14), vec3(0.26, 0.68, 0.20), seed * 2.0)
+    : mix(vec3(0.26, 0.68, 0.20), vec3(0.56, 0.84, 0.28), (seed - 0.5) * 2.0);
+  vec3 dAut = seed < 0.5
+    ? mix(vec3(0.84, 0.12, 0.08), vec3(0.98, 0.38, 0.08), seed * 2.0)
+    : mix(vec3(0.98, 0.38, 0.08), vec3(1.00, 0.72, 0.16), (seed - 0.5) * 2.0);
+  vec3 dWin = mix(vec3(0.86, 0.93, 1.00), vec3(1.00, 1.00, 1.00), seed);
 
-  float rotSpeed = 1.6 + seed * 2.8;
+  vec3 dc = dSpr * _Seasons.x + dSum * _Seasons.y + dAut * _Seasons.z + dWin * _Seasons.w;
+  vDayColor = dc * (0.92 + 0.20 * sin(_Time * 2.2 + seed * 19.0));
+
+  float rotSpeed = (1.6 + seed * 2.8) * mix(1.0, 0.45, _Seasons.w);
   vSpin = _Time * rotSpeed + aData.x * 37.0 + aData.y * 19.0 - trail * 0.45;
   vTumble = _Time * (2.1 + sizeRand * 2.2) + aData.y * 53.0;
   vTrail = trail;
@@ -1129,42 +1370,68 @@ in float vSpin;
 in float vTumble;
 in float vTrail;
 in float vNearFade;
+in float vFirefly;
 
 uniform float _Hardness;
 uniform float _DayAmount;
+uniform vec4 _Seasons;
 
 void main(void) {
   vec2 uv = gl_PointCoord.xy * 2. - 1.;
-
-  float cs = cos(vSpin);
-  float sn = sin(vSpin);
+  float cs = cos(vSpin), sn = sin(vSpin);
   vec2 p = vec2(uv.x * cs - uv.y * sn, uv.x * sn + uv.y * cs);
   float flipScale = 0.45 + 0.55 * abs(cos(vTumble));
-  p.x /= flipScale;
+  vec2 pf = vec2(p.x / flipScale, p.y);
 
-  float taper = mix(0.62, 1.08, smoothstep(-0.85, 0.55, p.y));
-  vec2 q = vec2(p.x / max(taper, 0.25), p.y * 0.88);
-  float notch = exp(-abs(q.x) * 6.5) * smoothstep(0.1, 0.85, q.y) * 0.34;
-  float petalDist = length(vec2(q.x * 1.48, q.y + notch));
+  // 1. Spring: notched sakura petal
+  float taperS = mix(0.62, 1.08, smoothstep(-0.85, 0.55, pf.y));
+  vec2 qs = vec2(pf.x / max(taperS, 0.25), pf.y * 0.88);
+  float notch = exp(-abs(qs.x) * 6.5) * smoothstep(0.1, 0.85, qs.y) * 0.34;
+  float distSpring = length(vec2(qs.x * 1.48, qs.y + notch));
+  float dS = max(length(vec2(dFdx(distSpring), dFdy(distSpring))), 0.04);
+  float shapeSpring = smoothstep(0.86, max(0.86 - dS * 2.2, 0.25), distSpring);
 
-  float d = max(length(vec2(dFdx(petalDist), dFdy(petalDist))), 0.04);
-  float petalShape = smoothstep(0.86, max(0.86 - d * 2.2, 0.25), petalDist);
+  // 2. Summer: pointed oval green leaf (or soft glowing orb for summer night fireflies)
+  float taperL = mix(0.55, 1.12, smoothstep(-0.85, 0.25, pf.y)) * smoothstep(0.95, 0.25, pf.y);
+  float distLeaf = length(vec2(pf.x * 1.65 / max(taperL, 0.25), pf.y * 0.92));
+  float dL = max(length(vec2(dFdx(distLeaf), dFdy(distLeaf))), 0.04);
+  float shapeLeaf = smoothstep(0.86, max(0.86 - dL * 2.2, 0.25), distLeaf);
+  float fireflyOrb = smoothstep(0.85, 0.08, length(uv));
+  float shapeSummer = mix(shapeLeaf, fireflyOrb, vFirefly);
 
-  // Night mode: glowing petal + luminous motion-blur trail (blended additively via alpha=0)
-  float glowDisc = smoothstep(1.0, min(1.0 - d, _Hardness * 0.65), length(uv));
-  float nightAlpha = mix(max(petalShape, glowDisc * 0.32), glowDisc * 0.72, smoothstep(0.0, 0.55, vTrail));
-  vec3 tint = mix(vec3(1.0), vec3(1.22, 1.12, 1.18), petalShape * (1.0 - vTrail) * 0.55);
+  // 3. Autumn: sharp 5-point maple leaf
+  float rM = length(pf);
+  float aM = atan(pf.y, pf.x);
+  float starM = 0.52 + 0.48 * pow(0.5 + 0.5 * cos(5.0 * aM - 1.57), 1.4);
+  float dM = max(length(vec2(dFdx(rM), dFdy(rM))), 0.04);
+  float shapeAutumn = smoothstep(0.92 * starM, max(0.92 * starM - dM * 2.2, 0.2), rM);
+
+  // 4. Winter: soft crystalline 6-point snowflake
+  float rW = length(p);
+  float aW = atan(p.y, p.x);
+  float hexFlake = 0.62 + 0.38 * pow(0.5 + 0.5 * cos(6.0 * aW), 1.6);
+  float shapeWinter = smoothstep(0.92 * hexFlake, 0.18, rW);
+
+  float shape =
+    shapeSpring * _Seasons.x +
+    shapeSummer * _Seasons.y +
+    shapeAutumn * _Seasons.z +
+    shapeWinter * _Seasons.w;
+
+  float dGlow = max(length(vec2(dFdx(length(uv)), dFdy(length(uv)))), 0.04);
+  float glowDisc = smoothstep(1.0, min(1.0 - dGlow, _Hardness * 0.65), length(uv));
+
+  // Night mode: luminous glowing petals/leaves/fireflies/snow with soft motion trails (additive via alpha=0)
+  float nightAlpha = mix(max(shape, glowDisc * 0.30), glowDisc * (0.68 - 0.35 * _Seasons.w), smoothstep(0.0, 0.55, vTrail));
+  vec3 tint = mix(vec3(1.0), vec3(1.22, 1.16, 1.18), shape * (1.0 - vTrail) * 0.55);
   vec3 nightRGB = vColor.rgb * tint * nightAlpha;
 
-  // Day mode: crisp sunlit fluttering sakura petals with subtle airy motion trail (premultiplied alpha)
-  float dayTrailFade = mix(0.92, 0.08, smoothstep(0.0, 0.45, vTrail));
-  float dayAlpha = petalShape * dayTrailFade * vNearFade;
-  // Subtle sunlit sheen gradient across each tumbling petal
-  float sheen = 0.88 + 0.26 * smoothstep(-0.5, 0.6, p.y);
+  // Day mode: crisp solid falling petals / leaves / maple leaves / bright snowflakes (premultiplied alpha)
+  float dayTrailFade = mix(0.94, 0.06, smoothstep(0.0, 0.40, vTrail));
+  float dayAlpha = shape * dayTrailFade * vNearFade;
+  float sheen = 0.88 + 0.24 * smoothstep(-0.5, 0.6, p.y);
   vec3 dayRGB = vDayColor * sheen * dayAlpha;
 
-  // Continuous blend using gl.blendFunc(ONE, ONE_MINUS_SRC_ALPHA):
-  // alpha=0 => pure additive (night), alpha=dayAlpha => crisp premultiplied alpha (day)
   vec3 outRGB = mix(nightRGB, dayRGB, _DayAmount);
   float outA = dayAlpha * _DayAmount;
   if (outRGB.r + outRGB.g + outRGB.b + outA < 0.001) discard;
@@ -1173,7 +1440,7 @@ void main(void) {
 `;
 
 // ---------------------------------------------------------------------------
-// Program 2: Dynamic Particle LightMap Splatting onto the Grass Meadow
+// Program 2: Dynamic Particle LightMap Splatting onto the Ground
 // ---------------------------------------------------------------------------
 export const PARTICLE_LIGHTMAP_VERT = /* glsl */ `#version 300 es
 in vec2 aUV;

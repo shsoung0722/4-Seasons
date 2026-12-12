@@ -4,26 +4,78 @@
   --surface-border: rgba(255, 186, 218, 0.22);
   --text: #f7eef4;
   --text-muted: rgba(235, 214, 228, 0.7);
-  --sakura: #ff9ec7;
-  --sakura-soft: #ffd9ea;
+  --accent: #ff9ec7;
+  --accent-soft: #ffd9ea;
   --active-bg: rgba(255, 158, 199, 0.22);
   --active-border: rgba(255, 158, 199, 0.58);
-  --hint-color: rgba(235, 214, 228, 0.72);
-  --hint-shadow: 0 1px 6px rgba(6, 6, 16, 0.55);
+  --hint-color: rgba(235, 214, 228, 0.78);
+  --hint-shadow: 0 1px 6px rgba(6, 6, 16, 0.58);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
+/* Season accents (Night) */
+:root[data-season="summer"] {
+  --surface-border: rgba(124, 232, 154, 0.22);
+  --accent: #6ce38a;
+  --accent-soft: #c9ffd4;
+  --active-bg: rgba(108, 227, 138, 0.2);
+  --active-border: rgba(108, 227, 138, 0.55);
+}
+
+:root[data-season="autumn"] {
+  --surface-border: rgba(255, 166, 102, 0.24);
+  --accent: #ff934f;
+  --accent-soft: #ffd8b5;
+  --active-bg: rgba(255, 147, 79, 0.22);
+  --active-border: rgba(255, 147, 79, 0.58);
+}
+
+:root[data-season="winter"] {
+  --surface-border: rgba(164, 214, 255, 0.26);
+  --accent: #8ccaff;
+  --accent-soft: #dff1ff;
+  --active-bg: rgba(140, 202, 255, 0.22);
+  --active-border: rgba(140, 202, 255, 0.58);
+}
+
+/* Adaptive frosted Day theme */
 :root[data-theme="day"] {
-  --surface: rgba(252, 250, 253, 0.78);
+  --surface: rgba(252, 251, 253, 0.8);
   --surface-border: rgba(214, 118, 160, 0.28);
-  --text: #2a1d28;
-  --text-muted: rgba(54, 36, 51, 0.72);
-  --sakura: #df5b93;
-  --sakura-soft: #a62b62;
+  --text: #241e26;
+  --text-muted: rgba(46, 38, 48, 0.72);
+  --accent: #df5b93;
+  --accent-soft: #a62b62;
   --active-bg: rgba(235, 112, 164, 0.18);
   --active-border: rgba(214, 82, 138, 0.55);
-  --hint-color: rgba(255, 255, 255, 0.92);
-  --hint-shadow: 0 1px 8px rgba(24, 46, 22, 0.65);
+  --hint-color: rgba(255, 255, 255, 0.94);
+  --hint-shadow: 0 1px 8px rgba(18, 36, 22, 0.72);
+}
+
+:root[data-theme="day"][data-season="summer"] {
+  --surface-border: rgba(52, 152, 76, 0.28);
+  --accent: #2d9e4d;
+  --accent-soft: #1b6b32;
+  --active-bg: rgba(45, 158, 77, 0.16);
+  --active-border: rgba(45, 158, 77, 0.52);
+}
+
+:root[data-theme="day"][data-season="autumn"] {
+  --surface-border: rgba(204, 96, 36, 0.28);
+  --accent: #cc521b;
+  --accent-soft: #8f320a;
+  --active-bg: rgba(216, 94, 34, 0.16);
+  --active-border: rgba(204, 82, 27, 0.54);
+}
+
+:root[data-theme="day"][data-season="winter"] {
+  --surface-border: rgba(74, 128, 184, 0.28);
+  --accent: #3a7dc4;
+  --accent-soft: #1d528a;
+  --active-bg: rgba(58, 125, 196, 0.16);
+  --active-border: rgba(58, 125, 196, 0.52);
+  --hint-color: rgba(24, 42, 66, 0.86);
+  --hint-shadow: 0 1px 6px rgba(255, 255, 255, 0.75);
 }
 
 *,
@@ -58,12 +110,20 @@ body {
   cursor: grabbing;
 }
 
-.hint {
+.season-dock {
   position: fixed;
   left: 20px;
-  bottom: 22px;
-  margin: 0;
-  font-size: 12.5px;
+  bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  z-index: 10;
+}
+
+.hint {
+  margin: 0 0 0 4px;
+  font-size: 12px;
   letter-spacing: 0.01em;
   color: var(--hint-color);
   text-shadow: var(--hint-shadow);
@@ -73,6 +133,43 @@ body {
 
 .hint[data-faded="true"] {
   opacity: 0;
+}
+
+.season-switch,
+.time-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--surface-border);
+  background: var(--surface);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: background-color 240ms ease, border-color 240ms ease;
+}
+
+.season-btn,
+.time-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform 150ms var(--ease-out), background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+
+.season-btn[aria-checked="true"],
+.time-btn[aria-checked="true"] {
+  background: var(--active-bg);
+  border-color: var(--active-border);
+  color: var(--text);
 }
 
 .hud-anchor {
@@ -92,40 +189,6 @@ body {
   gap: 8px;
 }
 
-.time-switch {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px;
-  border-radius: 999px;
-  border: 1px solid var(--surface-border);
-  background: var(--surface);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  transition: background-color 240ms ease, border-color 240ms ease;
-}
-
-.time-btn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 5px 11px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: transform 150ms var(--ease-out), background-color 180ms ease, color 180ms ease, border-color 180ms ease;
-}
-
-.time-btn[aria-checked="true"] {
-  background: var(--active-bg);
-  border-color: var(--active-border);
-  color: var(--text);
-}
-
 .fab-pill {
   appearance: none;
   border: 1px solid var(--surface-border);
@@ -142,6 +205,7 @@ body {
 }
 
 .fab-pill:active,
+.season-btn:active,
 .time-btn:active,
 .chip-btn:active,
 .toggle-btn:active,
@@ -156,18 +220,20 @@ body {
   .mode-btn:hover {
     border-color: var(--active-border);
   }
+  .season-btn:hover,
   .time-btn:hover {
     color: var(--text);
   }
 }
 
 .fab-pill:focus-visible,
+.season-btn:focus-visible,
 .time-btn:focus-visible,
 .chip-btn:focus-visible,
 .toggle-btn:focus-visible,
 .mode-btn:focus-visible,
 input[type="range"]:focus-visible {
-  outline: 2px solid var(--sakura);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -214,7 +280,7 @@ input[type="range"]:focus-visible {
 .toggle-btn {
   appearance: none;
   border: 1px solid var(--surface-border);
-  background: rgba(128, 96, 118, 0.08);
+  background: rgba(128, 128, 140, 0.08);
   color: var(--text);
   font-size: 12px;
   font-weight: 500;
@@ -228,7 +294,7 @@ input[type="range"]:focus-visible {
 .toggle-btn[aria-pressed="true"] {
   background: var(--active-bg);
   border-color: var(--active-border);
-  color: var(--sakura-soft);
+  color: var(--accent-soft);
 }
 
 .control-group {
@@ -258,7 +324,7 @@ input[type="range"]:focus-visible {
 
 input[type="range"] {
   width: 100%;
-  accent-color: var(--sakura);
+  accent-color: var(--accent);
   cursor: pointer;
   height: 4px;
 }
@@ -287,7 +353,7 @@ input[type="range"] {
 .mode-btn {
   appearance: none;
   border: 1px solid var(--surface-border);
-  background: rgba(128, 96, 118, 0.07);
+  background: rgba(128, 128, 140, 0.07);
   color: var(--text-muted);
   font-size: 11.5px;
   padding: 4px 8px;
@@ -318,9 +384,27 @@ input[type="range"] {
   z-index: 20;
 }
 
+@media (max-width: 680px) {
+  .season-dock {
+    left: 12px;
+    bottom: 66px;
+  }
+  .hud-anchor {
+    right: 12px;
+    bottom: 14px;
+  }
+  .season-btn span {
+    display: none;
+  }
+  .season-btn {
+    padding: 7px 10px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .panel,
   .fab-pill,
+  .season-btn,
   .time-btn,
   .chip-btn,
   .toggle-btn,

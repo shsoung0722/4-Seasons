@@ -1,4 +1,6 @@
-import { ParticleSceneEngine } from './engine.js?v=3';
+import { ParticleSceneEngine, SEASON_NAMES } from './engine.js?v=4';
+
+const SEASON_LABELS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 
 const canvas = document.getElementById('gl-canvas');
 const errorBanner = document.getElementById('error-banner');
@@ -11,13 +13,29 @@ const btnDay = document.getElementById('btn-day');
 const btnRush = document.getElementById('btn-rush');
 const btnResetView = document.getElementById('btn-reset-view');
 const btnReset = document.getElementById('btn-reset');
+const btnAutoSeason = document.getElementById('btn-auto-season');
 const btnAutoOrbit = document.getElementById('btn-auto-orbit');
 const btnLamp = document.getElementById('btn-lamp');
+const seasonButtons = Array.from(document.querySelectorAll('.season-btn'));
 const modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
+
+let currentSeason = 0;
+let currentIsDay = false;
+
+const syncSeasonUI = (idx) => {
+  currentSeason = idx;
+  document.documentElement.dataset.season = SEASON_NAMES[idx];
+  for (const btn of seasonButtons) {
+    btn.setAttribute('aria-checked', String(parseInt(btn.dataset.seasonIdx, 10) === idx));
+  }
+  panelTitle.textContent = `${SEASON_LABELS[idx]} · ${currentIsDay ? 'Day' : 'Night'}`;
+};
 
 let engine;
 try {
-  engine = new ParticleSceneEngine(canvas);
+  engine = new ParticleSceneEngine(canvas, {
+    onSeasonChange: (idx) => syncSeasonUI(idx),
+  });
   engine.start();
 } catch (err) {
   console.error(err);
@@ -35,12 +53,25 @@ if (engine) {
   };
 
   const applyTimeMode = (isDay) => {
-    engine.setDayMode(isDay);
-    document.documentElement.dataset.theme = isDay ? 'day' : 'night';
-    btnNight.setAttribute('aria-checked', String(!isDay));
-    btnDay.setAttribute('aria-checked', String(isDay));
-    panelTitle.textContent = isDay ? 'Sakura Day' : 'Sakura Night';
+    currentIsDay = Boolean(isDay);
+    engine.setDayMode(currentIsDay);
+    document.documentElement.dataset.theme = currentIsDay ? 'day' : 'night';
+    btnNight.setAttribute('aria-checked', String(!currentIsDay));
+    btnDay.setAttribute('aria-checked', String(currentIsDay));
+    panelTitle.textContent = `${SEASON_LABELS[currentSeason]} · ${currentIsDay ? 'Day' : 'Night'}`;
   };
+
+  const selectSeason = (idx) => {
+    engine.setSeason(idx);
+    syncSeasonUI(idx);
+    markInteracted();
+  };
+
+  for (const btn of seasonButtons) {
+    btn.addEventListener('click', () => {
+      selectSeason(parseInt(btn.dataset.seasonIdx, 10));
+    });
+  }
 
   btnNight.addEventListener('click', () => {
     applyTimeMode(false);
@@ -147,12 +178,22 @@ if (engine) {
       engine.setRush(true);
       btnRush.dataset.active = 'true';
       markInteracted();
-    } else if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey) {
-      engine.resetCamera();
-      markInteracted();
-    } else if (e.code === 'KeyT' && !e.repeat && !e.ctrlKey && !e.metaKey) {
-      applyTimeMode(!engine.params.dayMode);
-      markInteracted();
+    } else if (!e.repeat && !e.ctrlKey && !e.metaKey) {
+      if (e.code === 'KeyR') {
+        engine.resetCamera();
+        markInteracted();
+      } else if (e.code === 'KeyT') {
+        applyTimeMode(!currentIsDay);
+        markInteracted();
+      } else if (e.code === 'Digit1') {
+        selectSeason(0);
+      } else if (e.code === 'Digit2') {
+        selectSeason(1);
+      } else if (e.code === 'Digit3') {
+        selectSeason(2);
+      } else if (e.code === 'Digit4') {
+        selectSeason(3);
+      }
     }
   });
   window.addEventListener('keyup', (e) => {
@@ -183,6 +224,13 @@ if (engine) {
 
   btnReset.addEventListener('click', () => {
     engine.triggerReset();
+  });
+
+  btnAutoSeason.addEventListener('click', () => {
+    const next = !engine.params.autoSeason;
+    engine.params.autoSeason = next;
+    btnAutoSeason.setAttribute('aria-pressed', String(next));
+    btnAutoSeason.textContent = next ? 'On' : 'Off';
   });
 
   btnAutoOrbit.addEventListener('click', () => {
