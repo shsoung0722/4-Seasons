@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sakura Night — WebGL2 Cherry Blossom Meadow</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <canvas id="gl-canvas" aria-label="Interactive WebGL2 spring night cherry blossom tree and grass meadow scene"></canvas>
+
+  <div id="error-banner" class="error-banner" hidden role="alert"></div>
+
+  <p id="hint" class="hint">Move cursor to guide petals · Hold click or Space for petal rush</p>
+
+  <div class="hud-anchor">
+    <section id="panel" class="panel" aria-label="Scene controls" data-open="false">
+      <div class="panel-header">
+        <span class="panel-title">Sakura Night</span>
+        <div class="panel-actions">
+          <button id="btn-rush" type="button" class="chip-btn" title="Hold or click for a burst of cherry blossom wind">Petal Rush</button>
+          <button id="btn-reset" type="button" class="chip-btn">Reset</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label class="control">
+          <span class="control-row"><span>Wind</span><output id="val-wind">0.85</output></span>
+          <input id="ctrl-wind" type="range" min="0" max="2.2" step="0.05" value="0.85" />
+        </label>
+        <label class="control">
+          <span class="control-row"><span>Attraction</span><output id="val-attract">0.92</output></span>
+          <input id="ctrl-attract" type="range" min="0" max="2.5" step="0.02" value="0.92" />
+        </label>
+        <label class="control">
+          <span class="control-row"><span>Curl turbulence</span><output id="val-curl">0.48</output></span>
+          <input id="ctrl-curl" type="range" min="0" max="1.8" step="0.02" value="0.48" />
+        </label>
+        <label class="control">
+          <span class="control-row"><span>Petal glow</span><output id="val-brightness">0.16</output></span>
+          <input id="ctrl-brightness" type="range" min="0.05" max="0.45" step="0.01" value="0.16" />
+        </label>
+        <label class="control">
+          <span class="control-row"><span>Bloom strength</span><output id="val-bloom">0.54</output></span>
+          <input id="ctrl-bloom" type="range" min="0" max="1.2" step="0.02" value="0.54" />
+        </label>
+      </div>
+
+      <div class="control-divider"></div>
+
+      <div class="control-row-inline">
+        <span>Cursor lamp</span>
+        <button id="btn-lamp" type="button" class="toggle-btn" aria-pressed="true">On</button>
+      </div>
+
+      <div class="view-modes" role="radiogroup" aria-label="Render pass view">
+        <button type="button" class="mode-btn" data-mode="0" aria-checked="true">Final</button>
+        <button type="button" class="mode-btn" data-mode="3" aria-checked="false">Petal light</button>
+        <button type="button" class="mode-btn" data-mode="1" aria-checked="false">Light bake</button>
+        <button type="button" class="mode-btn" data-mode="2" aria-checked="false">Normals</button>
+        <button type="button" class="mode-btn" data-mode="4" aria-checked="false">Specular</button>
+      </div>
+    </section>
+
+    <button id="btn-toggle" type="button" class="fab-pill" aria-expanded="false" aria-controls="panel">
+      Controls
+    </button>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,884 @@
+import {
+  mat4Identity,
+  mat4Multiply,
+  mat4Perspective,
+  mat4LookAt,
+  mat4Invert,
+  unprojectRay,
+} from './math.js';
+import {
+  PARTICLE_SIM_VERT,
+  PARTICLE_SIM_FRAG,
+  SKY_VERT,
+  SKY_FRAG,
+  TERRAIN_VERT,
+  TERRAIN_FRAG,
+  GRASS_VERT,
+  GRASS_FRAG,
+  TREE_VERT,
+  TREE_FRAG,
+  BLOSSOM_VERT,
+  BLOSSOM_FRAG,
+  GLOW_VERT,
+  GLOW_FRAG,
+  PARTICLE_VERT,
+  PARTICLE_FRAG,
+  PARTICLE_LIGHTMAP_VERT,
+  PARTICLE_LIGHTMAP_FRAG,
+  BLOOM_VERT,
+  makeBloomFrag,
+} from './shaders.js';
+import {
+  generateTerrainMaps,
+  sampleTerrainWorldY,
+  createFullscreenTriangleData,
+  createCubeData,
+  createTerrainGridData,
+  createCherryBlossomTreeData,
+  createGrassBladeGeometryData,
+  createGrassInstancesData,
+  createGlowQuadData,
+  generateGlowTextureData,
+  createParticleRenderData,
+  createParticleLightMapData,
+} from './proceduralAssets.js';
+
+function compileShader(gl, type, source) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, source);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const info = gl.getShaderInfoLog(s);
+    gl.deleteShader(s);
+    throw new Error(`Shader compile error:\n${info}\n${source.slice(0, 300)}`);
+  }
+  return s;
+}
+
+function createProgram(gl, vertSrc, fragSrc, attribBindings = {}) {
+  const vs = compileShader(gl, gl.VERTEX_SHADER, vertSrc);
+  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragSrc);
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  for (const [name, loc] of Object.entries(attribBindings)) {
+    gl.bindAttribLocation(prog, loc, name);
+  }
+  gl.linkProgram(prog);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    const info = gl.getProgramInfoLog(prog);
+    gl.deleteProgram(prog);
+    throw new Error(`Program link error:\n${info}`);
+  }
+  const uniforms = {};
+  const count = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < count; i++) {
+    const info = gl.getActiveUniform(prog, i);
+    if (info) uniforms[info.name] = gl.getUniformLocation(prog, info.name);
+  }
+  return { program: prog, uniforms };
+}
+
+function createFBO(gl, width, height, { internalFormat, format, type, filter, wrap, depth = false }) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, width, height, 0, format, type, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+  let rbo = null;
+  if (depth) {
+    rbo = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rbo);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rbo);
+  }
+
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  if (status !== gl.FRAMEBUFFER_COMPLETE) {
+    throw new Error(`Framebuffer incomplete: 0x${status.toString(16)} (${width}x${height})`);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { fbo, tex, rbo, width, height };
+}
+
+function destroyFBO(gl, target) {
+  if (!target) return;
+  if (target.fbo) gl.deleteFramebuffer(target.fbo);
+  if (target.tex) gl.deleteTexture(target.tex);
+  if (target.rbo) gl.deleteRenderbuffer(target.rbo);
+}
+
+export class ParticleSceneEngine {
+  constructor(canvas) {
+    this.canvas = canvas;
+    const gl = canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      depth: true,
+      stencil: false,
+      powerPreference: 'high-performance',
+      premultipliedAlpha: false,
+    });
+    if (!gl) {
+      throw new Error('WebGL2 is not supported in this browser.');
+    }
+    this.gl = gl;
+
+    this.extFloat = gl.getExtension('EXT_color_buffer_float');
+    this.extHalfFloat = gl.getExtension('EXT_color_buffer_half_float');
+    if (!this.extFloat && !this.extHalfFloat) {
+      throw new Error('WebGL2 float/half-float render targets are not supported.');
+    }
+    this.hdrInternalFormat = gl.RGBA16F;
+    this.simInternalFormat = this.extFloat ? gl.RGBA32F : gl.RGBA16F;
+
+    // Spring Night Cherry Blossom scene parameters
+    this.params = {
+      inertia: 0.95,
+      mouseAttract: 0.92,
+      curlFrequency: 0.22,
+      curlAmplitude: 0.48,
+      windStrength: 0.85,
+      aging: 0.24,
+      spread: 10.5,
+      pointSize: 0.115,
+      brightness: 0.16,
+      bloomThreshold: 0.14,
+      bloomStrength: 0.54,
+      fogDensity: 0.026,
+      cursorLampEnabled: true,
+      cursorLampIntensity: 1.25,
+      debugMode: 0,
+      rushTarget: 0,
+    };
+
+    // Camera framed gently over the swaying meadow toward the grounded cherry tree & spring moon
+    this.baseCamPos = [-1.06, -1.22, -3.01];
+    this.baseTarget = [0.05, 0.25, 7.72];
+    this.camPos = [...this.baseCamPos];
+
+    // Terrain world matrix & inverse: scale(20) + translate(0, -1, 2)
+    this.terrainWorld = new Float32Array([
+      20, 0, 0, 0,
+      0, 20, 0, 0,
+      0, 0, 20, 0,
+      0, -1, 2, 1,
+    ]);
+    this.terrainInverse = mat4Invert(this.terrainWorld);
+
+    this.pointerNDC = [0, 0];
+    this.pointerSmooth = [0, 0];
+    this.pointerActive = false;
+    this.mouseAttractor = [-1.8, 0.9, 5.2];
+    this.cursorLampPos = [0, -1.5, 5.0];
+    this.cursorLampOn = 0;
+    this.rush = 0;
+    this.resetNextFrame = false;
+
+    this.frame = 0;
+    this.time = 0;
+    this.lastTime = 0;
+    this.running = false;
+    this.rafId = 0;
+
+    // 3-frame ViewProjection history for motion-blurred glowing petals
+    this.vpHistory = [mat4Identity(), mat4Identity(), mat4Identity()];
+    this.projMat = mat4Identity();
+    this.viewMat = mat4Identity();
+    this.invVP = mat4Identity();
+
+    this.width = 1;
+    this.height = 1;
+    this.sceneFBO = null;
+    this.bloomFBOs = [];
+    this.particleLightFBO = null;
+    this.posFBOs = [];
+    this.posIndex = 0;
+
+    this._initPrograms();
+    this._initTextures();
+    this._initTreePlacement();
+    this._initGeometry();
+    this._initStaticFBOs();
+    this.resize();
+  }
+
+  _initPrograms() {
+    const gl = this.gl;
+    this.progs = {
+      sim: createProgram(gl, PARTICLE_SIM_VERT, PARTICLE_SIM_FRAG, { aPos: 0, aUV0: 1 }),
+      sky: createProgram(gl, SKY_VERT, SKY_FRAG, { aPos: 0 }),
+      terrain: createProgram(gl, TERRAIN_VERT, TERRAIN_FRAG, { aPos: 0, aUV0: 1 }),
+      grass: createProgram(gl, GRASS_VERT, GRASS_FRAG, { aPos: 0, aInstancePos: 1, aInstanceMeta: 2 }),
+      tree: createProgram(gl, TREE_VERT, TREE_FRAG, { aPos: 0, aNormal: 1, aColor: 2 }),
+      blossoms: createProgram(gl, BLOSSOM_VERT, BLOSSOM_FRAG, { aCorner: 0, aInstPosSize: 1, aInstColorRot: 2 }),
+      glow: createProgram(gl, GLOW_VERT, GLOW_FRAG, { aPos: 0, aUV0: 2 }),
+      particles: createProgram(gl, PARTICLE_VERT, PARTICLE_FRAG, { aData: 0 }),
+      particleLight: createProgram(gl, PARTICLE_LIGHTMAP_VERT, PARTICLE_LIGHTMAP_FRAG, { aUV: 0 }),
+      bloomFirst: createProgram(gl, BLOOM_VERT, makeBloomFrag('first'), { aPos: 0, aUV0: 1 }),
+      bloomBlur: createProgram(gl, BLOOM_VERT, makeBloomFrag('blur'), { aPos: 0, aUV0: 1 }),
+      bloomLast: createProgram(gl, BLOOM_VERT, makeBloomFrag('last'), { aPos: 0, aUV0: 1 }),
+    };
+  }
+
+  _initTreePlacement() {
+    // Root the 3D cherry blossom tree firmly on the central grassy hillock at (0, groundY, 7.72)
+    const groundY = this.treeBaseY;
+    this.treeWorld = new Float32Array([
+      1.05, 0, 0, 0,
+      0, 1.05, 0, 0,
+      0, 0, 1.05, 0,
+      0, groundY - 0.04, 7.72, 1,
+    ]);
+    // Light & halo center inside the lush glowing sakura canopy
+    this.crownLightPos = [0, groundY + 2.65, 7.72];
+    this.glowWorld = new Float32Array([
+      -1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, -1, 0,
+      0, groundY + 2.75, 7.72, 1,
+    ]);
+  }
+
+  _createVAO(attribs, indices = null) {
+    const gl = this.gl;
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    for (const a of attribs) {
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, a.data, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(a.loc);
+      gl.vertexAttribPointer(a.loc, a.size, gl.FLOAT, false, 0, 0);
+      if (a.divisor) {
+        gl.vertexAttribDivisor(a.loc, a.divisor);
+      }
+    }
+    let indexType = null;
+    let count = 0;
+    if (indices) {
+      const ibo = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+      indexType = indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+      count = indices.length;
+    }
+    gl.bindVertexArray(null);
+    return { vao, count, indexType };
+  }
+
+  _initGeometry() {
+    const fsTri = createFullscreenTriangleData();
+    this.fsTriMesh = this._createVAO([
+      { loc: 0, size: 3, data: fsTri.positions },
+      { loc: 1, size: 2, data: fsTri.uvs },
+    ], fsTri.indices);
+
+    const cube = createCubeData();
+    this.cubeMesh = this._createVAO([
+      { loc: 0, size: 3, data: cube.positions },
+    ], cube.indices);
+
+    const terrain = createTerrainGridData(256);
+    this.terrainMesh = this._createVAO([
+      { loc: 0, size: 3, data: terrain.positions },
+      { loc: 1, size: 2, data: terrain.uvs },
+    ], terrain.indices);
+
+    // 45,000 instanced 3D swaying grass blades
+    const grassBlade = createGrassBladeGeometryData();
+    const grassInst = createGrassInstancesData(45000);
+    this.grassMesh = this._createVAO([
+      { loc: 0, size: 3, data: grassBlade.positions },
+      { loc: 1, size: 4, data: grassInst.instPos, divisor: 1 },
+      { loc: 2, size: 4, data: grassInst.instMeta, divisor: 1 },
+    ], grassBlade.indices);
+    this.grassInstanceCount = grassInst.count;
+
+    // Grounded 3D cherry blossom tree (sculpted trunk + inner blossom volume + 3,000+ instanced 5-petal sprigs)
+    const tree = createCherryBlossomTreeData();
+    this.treeMesh = this._createVAO([
+      { loc: 0, size: 3, data: tree.positions },
+      { loc: 1, size: 3, data: tree.normals },
+      { loc: 2, size: 4, data: tree.colors },
+    ], tree.indices);
+
+    const sprigs = tree.blossomSprigs;
+    this.blossomMesh = this._createVAO([
+      { loc: 0, size: 2, data: sprigs.corners },
+      { loc: 1, size: 4, data: sprigs.instPosSize, divisor: 1 },
+      { loc: 2, size: 4, data: sprigs.instColorRot, divisor: 1 },
+    ], sprigs.indices);
+    this.blossomInstanceCount = sprigs.count;
+
+    const glowQuad = createGlowQuadData();
+    this.glowMesh = this._createVAO([
+      { loc: 0, size: 3, data: glowQuad.positions },
+      { loc: 2, size: 2, data: glowQuad.uvs },
+    ], glowQuad.indices);
+
+    const pRender = createParticleRenderData(32, 9);
+    this.particleMesh = this._createVAO([
+      { loc: 0, size: 4, data: pRender.data },
+    ]);
+    this.particleMesh.count = pRender.count;
+
+    const pLight = createParticleLightMapData(32);
+    this.particleLightMesh = this._createVAO([
+      { loc: 0, size: 2, data: pLight.data },
+    ]);
+    this.particleLightMesh.count = pLight.count;
+  }
+
+  _initTextures() {
+    const gl = this.gl;
+    const terrainMaps = generateTerrainMaps(512);
+    this.terrainHeights = terrainMaps.heights;
+    this.terrainMapSize = terrainMaps.size;
+    this.treeBaseY = terrainMaps.treeBaseY;
+
+    this.texHeightMap = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.texHeightMap);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, terrainMaps.size, terrainMaps.size, 0, gl.RGBA, gl.FLOAT, terrainMaps.heightMapRGBA);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+
+    const makeTex2D = (data, size, wrap, mipmap = true) => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      if (mipmap) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.generateMipmap(gl.TEXTURE_2D);
+      } else {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      }
+      return t;
+    };
+
+    this.texLightMap = makeTex2D(terrainMaps.lightMapRGBA, terrainMaps.size, gl.CLAMP_TO_EDGE, true);
+    this.texAlbedoMap = makeTex2D(terrainMaps.albedoRGBA, terrainMaps.size, gl.REPEAT, true);
+    this.texRoughnessMap = makeTex2D(terrainMaps.roughnessRGBA, terrainMaps.size, gl.REPEAT, true);
+
+    const glowTex = generateGlowTextureData(256);
+    this.texGlow = makeTex2D(glowTex.data, glowTex.size, gl.CLAMP_TO_EDGE, false);
+  }
+
+  _initStaticFBOs() {
+    const gl = this.gl;
+    this.posFBOs = [0, 1, 2].map(() => createFBO(gl, 32, 32, {
+      internalFormat: this.simInternalFormat,
+      format: gl.RGBA,
+      type: gl.FLOAT,
+      filter: gl.NEAREST,
+      wrap: gl.CLAMP_TO_EDGE,
+    }));
+
+    this.particleLightRes = 1024;
+    this.particleLightFBO = createFBO(gl, this.particleLightRes, this.particleLightRes, {
+      internalFormat: this.hdrInternalFormat,
+      format: gl.RGBA,
+      type: gl.FLOAT,
+      filter: gl.LINEAR,
+      wrap: gl.CLAMP_TO_EDGE,
+    });
+  }
+
+  resize() {
+    const gl = this.gl;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(2, Math.floor(this.canvas.clientWidth * dpr));
+    const h = Math.max(2, Math.floor(this.canvas.clientHeight * dpr));
+    if (w === this.width && h === this.height && this.sceneFBO) return;
+
+    this.width = w;
+    this.height = h;
+    this.canvas.width = w;
+    this.canvas.height = h;
+
+    destroyFBO(gl, this.sceneFBO);
+    for (const b of this.bloomFBOs) destroyFBO(gl, b);
+    this.bloomFBOs = [];
+
+    this.sceneFBO = createFBO(gl, w, h, {
+      internalFormat: this.hdrInternalFormat,
+      format: gl.RGBA,
+      type: gl.FLOAT,
+      filter: gl.LINEAR,
+      wrap: gl.CLAMP_TO_EDGE,
+      depth: true,
+    });
+
+    let bw = Math.max(2, Math.floor(w / 2));
+    let bh = Math.max(2, Math.floor(h / 2));
+    for (let i = 0; i < 8; i++) {
+      this.bloomFBOs.push(createFBO(gl, bw, bh, {
+        internalFormat: this.hdrInternalFormat,
+        format: gl.RGBA,
+        type: gl.FLOAT,
+        filter: gl.LINEAR,
+        wrap: gl.CLAMP_TO_EDGE,
+      }));
+      bw = Math.max(2, Math.floor(bw / 2));
+      bh = Math.max(2, Math.floor(bh / 2));
+    }
+  }
+
+  setPointer(ndcX, ndcY, active = true) {
+    this.pointerNDC[0] = ndcX;
+    this.pointerNDC[1] = ndcY;
+    this.pointerActive = active;
+  }
+
+  setRush(active) {
+    this.params.rushTarget = active ? 1 : 0;
+  }
+
+  triggerReset() {
+    this.resetNextFrame = true;
+  }
+
+  start() {
+    if (this.running) return;
+    this.running = true;
+    this.lastTime = performance.now();
+    const tick = (now) => {
+      if (!this.running) return;
+      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+      this.lastTime = now;
+      this.step(dt);
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  stop() {
+    this.running = false;
+    cancelAnimationFrame(this.rafId);
+  }
+
+  _updateCameraAndPointer(dt) {
+    const ease = 1 - Math.exp(-dt * 4.8);
+    // Idle orbital gentle breeze drift around the cherry blossom crown when cursor isn't active
+    const targetX = this.pointerActive ? this.pointerNDC[0] : Math.sin(this.time * 0.32) * 0.55;
+    const targetY = this.pointerActive ? this.pointerNDC[1] : 0.14 + Math.cos(this.time * 0.24) * 0.22;
+    this.pointerSmooth[0] += (targetX - this.pointerSmooth[0]) * ease;
+    this.pointerSmooth[1] += (targetY - this.pointerSmooth[1]) * ease;
+
+    this.camPos[0] = this.baseCamPos[0] - this.pointerSmooth[0] * 0.52 + Math.sin(this.time * 0.38) * 0.08;
+    this.camPos[1] = this.baseCamPos[1] + this.pointerSmooth[1] * 0.25 + Math.cos(this.time * 0.28) * 0.05;
+    this.camPos[2] = this.baseCamPos[2];
+
+    const aspect = this.width / this.height;
+    mat4Perspective((60 * Math.PI) / 180, aspect, 0.1, 100.0, this.projMat);
+    mat4LookAt(this.camPos, this.baseTarget, [0, 1, 0], this.viewMat);
+
+    this.vpHistory[2].set(this.vpHistory[1]);
+    this.vpHistory[1].set(this.vpHistory[0]);
+    mat4Multiply(this.projMat, this.viewMat, this.vpHistory[0]);
+    if (this.frame === 0) {
+      this.vpHistory[1].set(this.vpHistory[0]);
+      this.vpHistory[2].set(this.vpHistory[0]);
+    }
+    mat4Invert(this.vpHistory[0], this.invVP);
+
+    const rayDir = unprojectRay(this.pointerSmooth[0], this.pointerSmooth[1], this.invVP, this.camPos);
+
+    // Floating petal attractor follows cursor smoothly through the spring meadow air
+    const attractDist = 8.4;
+    const ax = this.camPos[0] + rayDir[0] * attractDist;
+    const ay = this.camPos[1] + rayDir[1] * attractDist;
+    const az = this.camPos[2] + rayDir[2] * attractDist;
+    const groundY = sampleTerrainWorldY(this.terrainHeights, this.terrainMapSize, ax, az);
+    this.mouseAttractor[0] = ax;
+    this.mouseAttractor[1] = Math.max(ay, groundY + 0.65);
+    this.mouseAttractor[2] = az;
+
+    // Raymarch CPU terrain heightmap for warm-pink Cursor Lamp & grass ripple
+    let hit = false;
+    let t = 0.5;
+    for (let i = 0; i < 44; i++) {
+      const px = this.camPos[0] + rayDir[0] * t;
+      const py = this.camPos[1] + rayDir[1] * t;
+      const pz = this.camPos[2] + rayDir[2] * t;
+      const ty = sampleTerrainWorldY(this.terrainHeights, this.terrainMapSize, px, pz);
+      if (py <= ty) {
+        this.cursorLampPos[0] = px;
+        this.cursorLampPos[1] = ty + 0.5;
+        this.cursorLampPos[2] = pz;
+        hit = true;
+        break;
+      }
+      t += Math.max(0.22, (py - ty) * 0.6);
+      if (t > 26) break;
+    }
+
+    const lampGoal = (this.pointerActive && this.params.cursorLampEnabled && hit) ? 1.0 : 0.0;
+    this.cursorLampOn += (lampGoal - this.cursorLampOn) * (1 - Math.exp(-dt * 8.0));
+    this.rush += (this.params.rushTarget - this.rush) * (1 - Math.exp(-dt * 4.5));
+  }
+
+  _bindSkyUniforms(u) {
+    const gl = this.gl;
+    // Dreamy indigo-lavender spring night sky + pale glowing spring moon framed cleanly in upper-left
+    gl.uniform3f(u._SkyColor, 0.27, 0.40, 0.94);
+    gl.uniform3f(u._SkyLightDirection, 0.42, 0.34, 0.841);
+    gl.uniform1f(u._SkyAmbient, 0.06);
+    gl.uniform1f(u._SkyScatterPower, 18.0);
+    gl.uniform1f(u._SkyScatterBrightness, 0.32);
+  }
+
+  step(dt) {
+    const gl = this.gl;
+    this.time += dt;
+    this.frame += 1;
+    this._updateCameraAndPointer(dt);
+
+    // Sakura 3-tone petal palette: rich pink, soft sakura pink, luminous white-pink
+    const pink0 = [1.0, 0.42, 0.68];
+    const pink1 = [1.0, 0.72, 0.85];
+    const pink2 = [1.0, 0.93, 0.96];
+
+    // -----------------------------------------------------------------------
+    // PASS 1: GPGPU Petal Particle Simulation (32x32)
+    // -----------------------------------------------------------------------
+    const writeIdx = this.posIndex;
+    const prev1Idx = (this.posIndex + 2) % 3;
+    const prev2Idx = (this.posIndex + 1) % 3;
+    const simTarget = this.posFBOs[writeIdx];
+    const pos1Tex = this.posFBOs[prev1Idx].tex;
+    const pos2Tex = this.posFBOs[prev2Idx].tex;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, simTarget.fbo);
+    gl.viewport(0, 0, 32, 32);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+
+    const sim = this.progs.sim;
+    gl.useProgram(sim.program);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, pos1Tex); gl.uniform1i(sim.uniforms._Positions1, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, pos2Tex); gl.uniform1i(sim.uniforms._Positions2, 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.texHeightMap); gl.uniform1i(sim.uniforms._HeightMap, 2);
+
+    gl.uniformMatrix4fv(sim.uniforms._TerrainWorld, false, this.terrainWorld);
+    gl.uniformMatrix4fv(sim.uniforms._TerrainInverse, false, this.terrainInverse);
+    gl.uniform1f(sim.uniforms._Inertia, this.params.inertia);
+    gl.uniform1f(sim.uniforms._MouseAttract, this.params.mouseAttract);
+    gl.uniform1f(sim.uniforms._Frame, this.frame);
+    gl.uniform1f(sim.uniforms._Reset, this.resetNextFrame ? 1.0 : 0.0);
+    this.resetNextFrame = false;
+    gl.uniform3fv(sim.uniforms._MouseAttractor, this.mouseAttractor);
+    gl.uniform1f(sim.uniforms._CurlFrequency, this.params.curlFrequency);
+    gl.uniform1f(sim.uniforms._CurlAmplitude, this.params.curlAmplitude);
+    gl.uniform1f(sim.uniforms._WindStrength, this.params.windStrength);
+    gl.uniform1f(sim.uniforms._Aging, this.params.aging);
+    gl.uniform1f(sim.uniforms._DeltaTime, dt);
+    gl.uniform1f(sim.uniforms._AgeDeltaTime, dt);
+    gl.uniform1f(sim.uniforms._Spread, this.params.spread);
+    gl.uniform3f(sim.uniforms._Offset, 0, 0.35, 6.8);
+    gl.uniform3fv(sim.uniforms._LogoPosition, this.crownLightPos);
+    gl.uniform1f(sim.uniforms._LogoRadius, 1.35);
+    gl.uniform1f(sim.uniforms._Rush, this.rush);
+    gl.uniform3fv(sim.uniforms._CameraPosition, this.camPos);
+    gl.uniform1f(sim.uniforms._FloorDrop, 0.0);
+    gl.uniform1f(sim.uniforms._FloorCarry, 0.0);
+    gl.uniform1f(sim.uniforms._FloorCarryPrev, 0.0);
+
+    gl.bindVertexArray(this.fsTriMesh.vao);
+    gl.drawElements(gl.TRIANGLES, this.fsTriMesh.count, this.fsTriMesh.indexType, 0);
+
+    const pos0Tex = simTarget.tex;
+    this.posIndex = (this.posIndex + 1) % 3;
+
+    // -----------------------------------------------------------------------
+    // PASS 2: Dynamic Petal LightMap Splatting (1024x1024 RGBA16F)
+    // -----------------------------------------------------------------------
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.particleLightFBO.fbo);
+    gl.viewport(0, 0, this.particleLightRes, this.particleLightRes);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.disable(gl.DEPTH_TEST);
+
+    const pl = this.progs.particleLight;
+    gl.useProgram(pl.program);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, pos0Tex); gl.uniform1i(pl.uniforms._Positions, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.texHeightMap); gl.uniform1i(pl.uniforms._HeightMap, 1);
+    gl.uniform1f(pl.uniforms._PointSize, 0.055);
+    gl.uniform1f(pl.uniforms._Resolution, this.particleLightRes);
+    gl.uniform1f(pl.uniforms._Brightness, 2.3);
+    gl.uniform1f(pl.uniforms._Amount, 1.0);
+    gl.uniform3fv(pl.uniforms._Color0, pink0);
+    gl.uniform3fv(pl.uniforms._Color1, pink1);
+    gl.uniform3fv(pl.uniforms._Color2, pink2);
+    gl.uniformMatrix4fv(pl.uniforms._TerrainInverse, false, this.terrainInverse);
+    gl.uniform1f(pl.uniforms._Falloff, 3.8);
+    gl.uniform1f(pl.uniforms._FloorDrop, 0.0);
+
+    gl.bindVertexArray(this.particleLightMesh.vao);
+    gl.drawArrays(gl.POINTS, 0, this.particleLightMesh.count);
+
+    // -----------------------------------------------------------------------
+    // PASS 3: Main HDR Scene FBO (Sky -> Meadow -> Grass -> Cherry Tree -> Halo -> Petals)
+    // -----------------------------------------------------------------------
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFBO.fbo);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.depthMask(true);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clearDepth(1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // 3a. Spring Night Sky + Pale Moon + Subtle Stars
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+
+    const sky = this.progs.sky;
+    gl.useProgram(sky.program);
+    gl.uniformMatrix4fv(sky.uniforms._ViewProjection, false, this.vpHistory[0]);
+    gl.uniform3fv(sky.uniforms._CameraPosition, this.camPos);
+    gl.uniform1f(sky.uniforms._IntroFade, 1.0);
+    gl.uniform1f(sky.uniforms._Time, this.time);
+    this._bindSkyUniforms(sky.uniforms);
+    gl.bindVertexArray(this.cubeMesh.vao);
+    gl.drawElements(gl.TRIANGLES, this.cubeMesh.count, this.cubeMesh.indexType, 0);
+
+    // 3b. Gentle Rolling Spring Meadow Ground
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+
+    const terr = this.progs.terrain;
+    gl.useProgram(terr.program);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.texHeightMap); gl.uniform1i(terr.uniforms._HeightMap, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.texLightMap); gl.uniform1i(terr.uniforms._LightMap, 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.particleLightFBO.tex); gl.uniform1i(terr.uniforms._ParticleLightMap, 2);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.texAlbedoMap); gl.uniform1i(terr.uniforms._AlbedoMap, 3);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.texRoughnessMap); gl.uniform1i(terr.uniforms._RoughnessMap, 4);
+
+    gl.uniformMatrix4fv(terr.uniforms._ViewProjection, false, this.vpHistory[0]);
+    gl.uniformMatrix4fv(terr.uniforms._World, false, this.terrainWorld);
+    gl.uniform1f(terr.uniforms._ContentScroll, 0.0);
+    gl.uniform1f(terr.uniforms._OffsetY, -0.2948);
+    gl.uniform1f(terr.uniforms._ContentTransitionProgress, 0.0);
+    gl.uniform1f(terr.uniforms._ParticleLightMax, 2.5);
+    gl.uniform3f(terr.uniforms._LightColor, 1.0, 0.56, 0.76);
+    gl.uniform3fv(terr.uniforms._LightPosition, this.crownLightPos);
+    gl.uniform1f(terr.uniforms._LightPower, 4.0);
+    gl.uniform1f(terr.uniforms._LightBrightness, 0.22);
+    gl.uniform3fv(terr.uniforms._CameraPosition, this.camPos);
+    gl.uniform1f(terr.uniforms._LightBakeChannel, 0.0);
+    gl.uniform1f(terr.uniforms._FogDensity, this.params.fogDensity);
+    gl.uniform1f(terr.uniforms._IntroProgress, 1.0);
+    gl.uniform1f(terr.uniforms._MicroNormal, 0.28);
+    gl.uniform3fv(terr.uniforms._MouseLightPosition, this.mouseAttractor);
+    gl.uniform3fv(terr.uniforms._CursorLamp, this.cursorLampPos);
+    gl.uniform1f(terr.uniforms._CursorLampOn, this.cursorLampOn);
+    gl.uniform3f(terr.uniforms._CursorLampColor, 1.0, 0.78, 0.88);
+    gl.uniform1f(terr.uniforms._CursorLampIntensity, this.params.cursorLampIntensity);
+    gl.uniform1f(terr.uniforms._CursorLampRadius, 2.4);
+    gl.uniform1f(terr.uniforms._CursorLampSpecular, 0.25);
+    gl.uniform1i(terr.uniforms._DebugMode, this.params.debugMode);
+    this._bindSkyUniforms(terr.uniforms);
+
+    gl.bindVertexArray(this.terrainMesh.vao);
+    gl.drawElements(gl.TRIANGLES, this.terrainMesh.count, this.terrainMesh.indexType, 0);
+
+    // 3c. 45,000 Instanced 3D Swaying Grass Blades
+    gl.disable(gl.CULL_FACE);
+    const grass = this.progs.grass;
+    gl.useProgram(grass.program);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.texHeightMap); gl.uniform1i(grass.uniforms._HeightMap, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.texLightMap); gl.uniform1i(grass.uniforms._LightMap, 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.particleLightFBO.tex); gl.uniform1i(grass.uniforms._ParticleLightMap, 2);
+
+    gl.uniformMatrix4fv(grass.uniforms._ViewProjection, false, this.vpHistory[0]);
+    gl.uniformMatrix4fv(grass.uniforms._TerrainWorld, false, this.terrainWorld);
+    gl.uniformMatrix4fv(grass.uniforms._TerrainInverse, false, this.terrainInverse);
+    gl.uniform1f(grass.uniforms._Time, this.time);
+    gl.uniform1f(grass.uniforms._WindStrength, this.params.windStrength);
+    gl.uniform1f(grass.uniforms._ParticleLightMax, 2.5);
+    gl.uniform3f(grass.uniforms._LightColor, 1.0, 0.56, 0.76);
+    gl.uniform3fv(grass.uniforms._LightPosition, this.crownLightPos);
+    gl.uniform3fv(grass.uniforms._CameraPosition, this.camPos);
+    gl.uniform1f(grass.uniforms._FogDensity, this.params.fogDensity);
+    gl.uniform3fv(grass.uniforms._CursorLamp, this.cursorLampPos);
+    gl.uniform1f(grass.uniforms._CursorLampOn, this.cursorLampOn);
+    gl.uniform3f(grass.uniforms._CursorLampColor, 1.0, 0.78, 0.88);
+    gl.uniform1f(grass.uniforms._CursorLampIntensity, this.params.cursorLampIntensity);
+    gl.uniform1f(grass.uniforms._CursorLampRadius, 2.4);
+    gl.uniform1i(grass.uniforms._DebugMode, this.params.debugMode);
+    this._bindSkyUniforms(grass.uniforms);
+
+    gl.bindVertexArray(this.grassMesh.vao);
+    gl.drawElementsInstanced(gl.TRIANGLES, this.grassMesh.count, this.grassMesh.indexType, 0, this.grassInstanceCount);
+
+    // 3d. Grounded 3D Cherry Blossom Tree (Dark Sculpted Trunk + Glowing Blossom Crown)
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    const tree = this.progs.tree;
+    gl.useProgram(tree.program);
+    gl.uniformMatrix4fv(tree.uniforms._ViewProjection, false, this.vpHistory[0]);
+    gl.uniformMatrix4fv(tree.uniforms._World, false, this.treeWorld);
+    gl.uniform1f(tree.uniforms._Time, this.time);
+    gl.uniform1f(tree.uniforms._WindStrength, this.params.windStrength);
+    gl.uniform3fv(tree.uniforms._CameraPosition, this.camPos);
+    gl.uniform3fv(tree.uniforms._LightPosition, this.crownLightPos);
+    gl.uniform3f(tree.uniforms._LightColor, 1.0, 0.56, 0.76);
+    gl.uniform1f(tree.uniforms._FogDensity, this.params.fogDensity);
+    this._bindSkyUniforms(tree.uniforms);
+
+    gl.bindVertexArray(this.treeMesh.vao);
+    gl.drawElements(gl.TRIANGLES, this.treeMesh.count, this.treeMesh.indexType, 0);
+
+    // 3d-2. 3,000+ Instanced 5-Petal Sakura Blossom Sprigs hugging the crown silhouette
+    gl.disable(gl.CULL_FACE);
+    const blos = this.progs.blossoms;
+    gl.useProgram(blos.program);
+    gl.uniformMatrix4fv(blos.uniforms._ViewProjection, false, this.vpHistory[0]);
+    gl.uniformMatrix4fv(blos.uniforms._World, false, this.treeWorld);
+    // Extract camera right & up vectors from column-major view matrix rows 0 & 1
+    gl.uniform3f(blos.uniforms._CameraRight, this.viewMat[0], this.viewMat[4], this.viewMat[8]);
+    gl.uniform3f(blos.uniforms._CameraUp, this.viewMat[1], this.viewMat[5], this.viewMat[9]);
+    gl.uniform1f(blos.uniforms._Time, this.time);
+    gl.uniform1f(blos.uniforms._WindStrength, this.params.windStrength);
+    gl.uniform3fv(blos.uniforms._CameraPosition, this.camPos);
+    gl.uniform3fv(blos.uniforms._LightPosition, this.crownLightPos);
+    gl.uniform1f(blos.uniforms._FogDensity, this.params.fogDensity);
+    this._bindSkyUniforms(blos.uniforms);
+
+    gl.bindVertexArray(this.blossomMesh.vao);
+    gl.drawElementsInstanced(gl.TRIANGLES, this.blossomMesh.count, this.blossomMesh.indexType, 0, this.blossomInstanceCount);
+
+    // 3e. Radial Volumetric Sakura Glow Halo behind Crown
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+
+    const glow = this.progs.glow;
+    gl.useProgram(glow.program);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.texGlow); gl.uniform1i(glow.uniforms._Texture, 0);
+    gl.uniformMatrix4fv(glow.uniforms._ViewProjection, false, this.vpHistory[0]);
+    gl.uniformMatrix4fv(glow.uniforms._World, false, this.glowWorld);
+    gl.uniform1f(glow.uniforms._AspectRatio, 1.45);
+    gl.uniform1f(glow.uniforms._Scale, 5.8);
+    gl.uniform1f(glow.uniforms._Opacity, 0.055);
+    gl.uniform1f(glow.uniforms._Additive, 0.28);
+    gl.uniform1f(glow.uniforms._RayDistance, 0.42);
+    gl.bindVertexArray(this.glowMesh.vao);
+    gl.drawElements(gl.TRIANGLES, this.glowMesh.count, this.glowMesh.indexType, 0);
+
+    // 3f. Fluttering Glowing Sakura Petals + 3-Frame Soft Motion Trails
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.depthMask(false);
+
+    const part = this.progs.particles;
+    gl.useProgram(part.program);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, pos0Tex); gl.uniform1i(part.uniforms._Positions0, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, pos1Tex); gl.uniform1i(part.uniforms._Positions1, 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, pos2Tex); gl.uniform1i(part.uniforms._Positions2, 2);
+
+    gl.uniformMatrix4fv(part.uniforms._ViewProjection0, false, this.vpHistory[0]);
+    gl.uniformMatrix4fv(part.uniforms._ViewProjection1, false, this.vpHistory[1]);
+    gl.uniformMatrix4fv(part.uniforms._ViewProjection2, false, this.vpHistory[2]);
+    gl.uniform1f(part.uniforms._Time, this.time);
+    gl.uniform1f(part.uniforms._IntroBrightness, 1.0);
+    gl.uniform1f(part.uniforms._PointSize, this.params.pointSize);
+    gl.uniform1f(part.uniforms._ScreenHeight, this.height);
+    gl.uniform1f(part.uniforms._Brightness, this.params.brightness);
+    gl.uniform3fv(part.uniforms._Color0, pink0);
+    gl.uniform3fv(part.uniforms._Color1, pink1);
+    gl.uniform3fv(part.uniforms._Color2, pink2);
+    gl.uniform1f(part.uniforms._Hardness, 0.72);
+
+    gl.bindVertexArray(this.particleMesh.vao);
+    gl.drawArrays(gl.POINTS, 0, this.particleMesh.count);
+
+    // -----------------------------------------------------------------------
+    // PASS 4: 8-Level Dual-Kawase Bloom + ACES Tonemap + Vignette + Grain
+    // -----------------------------------------------------------------------
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.bindVertexArray(this.fsTriMesh.vao);
+
+    const b0 = this.bloomFBOs[0];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b0.fbo);
+    gl.viewport(0, 0, b0.width, b0.height);
+    gl.disable(gl.BLEND);
+
+    const bf = this.progs.bloomFirst;
+    gl.useProgram(bf.program);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.sceneFBO.tex); gl.uniform1i(bf.uniforms._Texture, 0);
+    gl.uniform2f(bf.uniforms._SourceTexelSize, 1 / this.width, 1 / this.height);
+    gl.uniform1f(bf.uniforms._RotateSample, 0.0);
+    gl.uniform1f(bf.uniforms._PassBoost, 0.0);
+    gl.uniform1f(bf.uniforms._Threshold, this.params.bloomThreshold);
+    gl.uniform1f(bf.uniforms._Strength, this.params.bloomStrength);
+    gl.drawElements(gl.TRIANGLES, this.fsTriMesh.count, this.fsTriMesh.indexType, 0);
+
+    const bb = this.progs.bloomBlur;
+    gl.useProgram(bb.program);
+    gl.uniform1i(bb.uniforms._Texture, 0);
+    gl.uniform1f(bb.uniforms._RotateSample, 0.0);
+    gl.uniform1f(bb.uniforms._PassBoost, 0.0);
+
+    for (let i = 1; i < this.bloomFBOs.length; i++) {
+      const src = this.bloomFBOs[i - 1];
+      const dst = this.bloomFBOs[i];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+      gl.viewport(0, 0, dst.width, dst.height);
+      gl.disable(gl.BLEND);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.tex);
+      gl.uniform2f(bb.uniforms._SourceTexelSize, 1 / src.width, 1 / src.height);
+      gl.drawElements(gl.TRIANGLES, this.fsTriMesh.count, this.fsTriMesh.indexType, 0);
+    }
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    for (let i = this.bloomFBOs.length - 1; i >= 2; i--) {
+      const src = this.bloomFBOs[i];
+      const dst = this.bloomFBOs[i - 1];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+      gl.viewport(0, 0, dst.width, dst.height);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.tex);
+      gl.uniform2f(bb.uniforms._SourceTexelSize, 1 / src.width, 1 / src.height);
+      gl.drawElements(gl.TRIANGLES, this.fsTriMesh.count, this.fsTriMesh.indexType, 0);
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.BLEND);
+
+    const bl = this.progs.bloomLast;
+    const topBloom = this.bloomFBOs[1];
+    gl.useProgram(bl.program);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, topBloom.tex); gl.uniform1i(bl.uniforms._Texture, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.sceneFBO.tex); gl.uniform1i(bl.uniforms._Source, 1);
+    gl.uniform2f(bl.uniforms._SourceTexelSize, 1 / topBloom.width, 1 / topBloom.height);
+    gl.uniform1f(bl.uniforms._RotateSample, 0.0);
+    gl.uniform1f(bl.uniforms._NoiseAmount, 0.01);
+    gl.uniform1f(bl.uniforms._Floor, 0.0);
+    gl.uniform3f(bl.uniforms._FloorColor, 0.0392, 0.0392, 0.0392);
+    gl.drawElements(gl.TRIANGLES, this.fsTriMesh.count, this.fsTriMesh.indexType, 0);
+  }
+}
