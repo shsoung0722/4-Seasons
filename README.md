@@ -6,10 +6,12 @@ An interactive, zero-dependency WebGL2 spring-night scene featuring a grounded 3
 - **3D Cherry Blossom Tree**: Sculpted branching dark-bark trunk rooted on a grassy hillock, crowned with 3,000+ instanced 5-petal sakura blossom sprigs that sway gently in the night breeze.
 - **Fluttering Luminous Petals**: 32×32 triple-buffered GPGPU Verlet + 3D Simplex curl-noise simulation rendered with 3-frame motion trails and a 3-tone sakura palette (pink, soft pink, white-pink).
 - **60,000 Swaying Grass Blades**: Full 360° GPU-instanced 3D grass meadow reacting to traveling spring wind waves, cursor ripple, pink canopy bounce light, and real-time petal lightmaps.
+- **Day & Night Modes**: Smooth real-time transition between moonlit Spring Night (glowing sakura blossoms, stars, additive glowing petals) and sunlit Spring Day (clear cerulean sky, drifting clouds, warm sunlight, crisp sunlit petals, dappled tree shade).
 - **360° Tree-Focused 3D Orbit Camera**: Smooth spring-damped 360° orbit rotation, exponential zoom in/out with terrain collision clamping, touch pinch-to-zoom, and optional auto-orbit.
 - **Post-Processing**: 8-level Dual-Kawase downsample/upsample bloom pyramid, ACES filmic tonemapping, linear→sRGB conversion, subtle vignette, and triangle-noise dithering.
 
 ## Controls
+- **Night / Day pill (or `T` key)**: Smoothly transition between Spring Night and Spring Day.
 - **Left-click drag / Touch drag**: Orbit 360° around the cherry blossom tree.
 - **Mouse wheel / Two-finger pinch**: Zoom in/out smoothly on the tree.
 - **Double-click / `R` key**: Smoothly reset camera to the default hero view.

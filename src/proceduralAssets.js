@@ -77,10 +77,10 @@ export function generateTerrainMaps(size = 512) {
       const lx = u * 2 - 1;
 
       const r = Math.hypot(lx, lz);
-      // Graceful 360° surrounding meadow rim hills so every orbit angle frames moonlit slopes
-      const rimFactor = Math.max(0, (r - 0.34) / 0.66);
-      const surroundingHills = Math.pow(rimFactor, 2.05) * 0.145
-        * (0.78 + 0.22 * Math.sin(Math.atan2(lz, lx) * 3.0 + 0.6));
+      // Graceful 360° surrounding meadow rim hills clamped smoothly inside unit circle so corners never crease
+      const rimFactor = Math.min(1.0, Math.max(0, (r - 0.34) / 0.56));
+      const surroundingHills = Math.pow(rimFactor, 2.0) * 0.135
+        * (0.82 + 0.18 * Math.sin(Math.atan2(lz, lx) * 3.0 + 0.6));
 
       // Gentle central grassy knoll cradling the cherry blossom tree at (0, 0)
       const knoll = Math.exp(-(r * r) * 22.0) * 0.038;
@@ -537,12 +537,13 @@ export function createCherryBlossomTreeData() {
     blossomAnchors.push({ pos: [x, y, z], radius: r });
   }
 
-  // 3. Populate each anchor with slightly recessed inner sakura volume + thousands of instanced 5-petal blossom sprigs
+  // 3. Populate every branch anchor with 100% pure layered 5-petal sakura blossom sprigs (~5,800 sprigs!)
+  // Inner core sprigs are deeper rose-pink for lush natural canopy volume; outer sprigs glow pastel-to-white pink
   const palette = [
-    [0.94, 0.36, 0.62], // deep cherry rose-pink
-    [1.00, 0.56, 0.76], // vibrant sakura pink
+    [0.92, 0.34, 0.60], // deep rose-pink inner shade
+    [1.00, 0.54, 0.75], // vibrant sakura pink
     [1.00, 0.74, 0.86], // pastel soft pink
-    [1.00, 0.88, 0.94], // luminous white-pink
+    [1.00, 0.90, 0.95], // luminous white-pink
   ];
 
   const sprigPosSize = [];
@@ -550,48 +551,23 @@ export function createCherryBlossomTreeData() {
 
   for (let i = 0; i < blossomAnchors.length; i++) {
     const a = blossomAnchors[i];
-    // Soft inner core puffs (recessed slightly so outer silhouette is lacy 5-petal sakura sprigs)
-    const subPuffs = 2 + (i % 2);
-    for (let k = 0; k < subPuffs; k++) {
-      const ang = rand() * Math.PI * 2;
-      const dist = (k === 0 ? 0.0 : 0.22 + rand() * 0.38) * a.radius;
-      const ox = Math.cos(ang) * dist;
-      const oz = Math.sin(ang) * dist;
-      const oy = (rand() - 0.45) * a.radius * 0.45;
-
-      const px = a.pos[0] + ox;
-      const py = a.pos[1] + oy;
-      const pz = a.pos[2] + oz;
-
-      const baseR = a.radius * (k === 0 ? 0.58 : 0.38 + rand() * 0.22);
-      const rx = baseR * (1.02 + rand() * 0.18);
-      const ry = baseR * (0.65 + rand() * 0.18);
-      const rz = baseR * (1.00 + rand() * 0.18);
-
-      const heightRatio = Math.max(0, Math.min(1, (py - 1.7) / 2.6));
-      const colorIdx = Math.min(palette.length - 1, Math.floor((heightRatio * 0.55 + rand() * 0.45) * palette.length));
-      const c = palette[colorIdx];
-      const emissive = 0.35 + heightRatio * 0.35 + rand() * 0.15;
-
-      appendBlossomPuff(pos, norm, col, idx, px, py, pz, rx, ry, rz, c, emissive, rand() * 100);
-    }
-
-    // ~48 crisp 5-petal sakura blossom sprigs enveloping each anchor cloud (total ~3,000+ sprigs!)
-    const sprigCount = 46 + (i % 14);
+    const sprigCount = 82 + (i % 18);
     for (let s = 0; s < sprigCount; s++) {
-      // Uniform-ish shell biased toward outer canopy surface for lush delicate silhouette
       const theta = rand() * Math.PI * 2;
       const u = rand() * 2 - 1;
-      const shellR = (0.35 + Math.pow(rand(), 0.45) * 0.78) * a.radius;
+      // Fill both the dense core (r=0.05..0.5) and lacy outer crown (r=0.5..1.1) with pure sakura sprigs
+      const radialFrac = Math.pow(rand(), 0.58);
+      const shellR = (0.06 + radialFrac * 1.04) * a.radius;
       const radXY = Math.sqrt(Math.max(0, 1 - u * u));
 
       const sx = a.pos[0] + radXY * Math.cos(theta) * shellR * 1.12;
       const sy = a.pos[1] + u * shellR * 0.74;
       const sz = a.pos[2] + radXY * Math.sin(theta) * shellR * 1.08;
 
-      const sprigSize = 0.14 + rand() * 0.16;
+      const sprigSize = (0.17 + rand() * 0.19) * (radialFrac < 0.45 ? 1.15 : 1.0);
       const heightRatio = Math.max(0, Math.min(1, (sy - 1.5) / 2.8));
-      const colorIdx = Math.min(palette.length - 1, Math.floor((heightRatio * 0.62 + rand() * 0.50) * palette.length));
+      const depthShade = 0.35 * radialFrac + 0.45 * heightRatio + 0.35 * rand();
+      const colorIdx = Math.min(palette.length - 1, Math.floor(depthShade * palette.length));
       const sc = palette[colorIdx];
 
       sprigPosSize.push(sx, sy, sz, sprigSize);

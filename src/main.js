@@ -1,10 +1,13 @@
-import { ParticleSceneEngine } from './engine.js';
+import { ParticleSceneEngine } from './engine.js?v=3';
 
 const canvas = document.getElementById('gl-canvas');
 const errorBanner = document.getElementById('error-banner');
 const hint = document.getElementById('hint');
 const panel = document.getElementById('panel');
+const panelTitle = document.getElementById('panel-title');
 const btnToggle = document.getElementById('btn-toggle');
+const btnNight = document.getElementById('btn-night');
+const btnDay = document.getElementById('btn-day');
 const btnRush = document.getElementById('btn-rush');
 const btnResetView = document.getElementById('btn-reset-view');
 const btnReset = document.getElementById('btn-reset');
@@ -31,6 +34,24 @@ if (engine) {
     }
   };
 
+  const applyTimeMode = (isDay) => {
+    engine.setDayMode(isDay);
+    document.documentElement.dataset.theme = isDay ? 'day' : 'night';
+    btnNight.setAttribute('aria-checked', String(!isDay));
+    btnDay.setAttribute('aria-checked', String(isDay));
+    panelTitle.textContent = isDay ? 'Sakura Day' : 'Sakura Night';
+  };
+
+  btnNight.addEventListener('click', () => {
+    applyTimeMode(false);
+    markInteracted();
+  });
+
+  btnDay.addEventListener('click', () => {
+    applyTimeMode(true);
+    markInteracted();
+  });
+
   const updateHoverPointer = (e) => {
     const rect = canvas.getBoundingClientRect();
     const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -38,7 +59,6 @@ if (engine) {
     engine.setPointer(ndcX, ndcY, true);
   };
 
-  // Multi-pointer map supporting smooth left-drag orbit & two-finger touch pinch zoom
   const activePointers = new Map();
   let lastPinchDist = null;
 
@@ -68,19 +88,16 @@ if (engine) {
       if (activePointers.size >= 2) {
         const pinchDist = getPinchDistance();
         if (pinchDist && lastPinchDist && lastPinchDist > 4) {
-          const factor = lastPinchDist / pinchDist;
-          engine.zoomBy(factor);
+          engine.zoomBy(lastPinchDist / pinchDist);
         }
         lastPinchDist = pinchDist;
       } else {
-        // Orbit around the cherry blossom tree: horizontal -> 360° azimuth, vertical -> elevation
         const sensitivity = 0.0055;
         engine.orbitBy(-dx * sensitivity, dy * sensitivity);
       }
       return;
     }
 
-    // Hovering without dragging guides petals & illuminates grass with cursor lamp
     updateHoverPointer(e);
   });
 
@@ -101,7 +118,6 @@ if (engine) {
     }
   });
 
-  // Smooth exponential mouse-wheel / trackpad zoom focused on the cherry blossom tree
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const clamped = Math.max(-180, Math.min(180, e.deltaY));
@@ -109,7 +125,6 @@ if (engine) {
     markInteracted();
   }, { passive: false });
 
-  // Double-click canvas smoothly returns to the default hero framing
   canvas.addEventListener('dblclick', () => {
     engine.resetCamera();
     markInteracted();
@@ -134,6 +149,9 @@ if (engine) {
       markInteracted();
     } else if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey) {
       engine.resetCamera();
+      markInteracted();
+    } else if (e.code === 'KeyT' && !e.repeat && !e.ctrlKey && !e.metaKey) {
+      applyTimeMode(!engine.params.dayMode);
       markInteracted();
     }
   });

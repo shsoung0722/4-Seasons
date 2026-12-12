@@ -27,7 +27,7 @@ import {
   PARTICLE_LIGHTMAP_FRAG,
   BLOOM_VERT,
   makeBloomFrag,
-} from './shaders.js';
+} from './shaders.js?v=3';
 import {
   TERRAIN_SCALE,
   TERRAIN_OFFSET_Y,
@@ -44,7 +44,7 @@ import {
   generateGlowTextureData,
   createParticleRenderData,
   createParticleLightMapData,
-} from './proceduralAssets.js';
+} from './proceduralAssets.js?v=3';
 
 function compileShader(gl, type, source) {
   const s = gl.createShader(type);
@@ -173,9 +173,12 @@ export class ParticleSceneEngine {
       cursorLampEnabled: true,
       cursorLampIntensity: 1.25,
       autoOrbit: false,
+      dayMode: false,
       debugMode: 0,
       rushTarget: 0,
     };
+
+    this.dayAmount = 0.0;
 
     // 360° spherical orbit state focused on the cherry blossom tree
     this.orbit = {
@@ -498,6 +501,10 @@ export class ParticleSceneEngine {
     this.params.rushTarget = active ? 1 : 0;
   }
 
+  setDayMode(isDay) {
+    this.params.dayMode = Boolean(isDay);
+  }
+
   triggerReset() {
     this.resetNextFrame = true;
   }
@@ -619,6 +626,8 @@ export class ParticleSceneEngine {
     const lampGoal = (hoverActive && this.params.cursorLampEnabled && hit) ? 1.0 : 0.0;
     this.cursorLampOn += (lampGoal - this.cursorLampOn) * (1 - Math.exp(-dt * 8.0));
     this.rush += (this.params.rushTarget - this.rush) * (1 - Math.exp(-dt * 4.5));
+    const dayGoal = this.params.dayMode ? 1.0 : 0.0;
+    this.dayAmount += (dayGoal - this.dayAmount) * (1 - Math.exp(-dt * 3.8));
   }
 
   _bindSkyUniforms(u) {
@@ -628,6 +637,9 @@ export class ParticleSceneEngine {
     gl.uniform1f(u._SkyAmbient, 0.06);
     gl.uniform1f(u._SkyScatterPower, 18.0);
     gl.uniform1f(u._SkyScatterBrightness, 0.32);
+    if (u._DayAmount !== undefined) {
+      gl.uniform1f(u._DayAmount, this.dayAmount);
+    }
   }
 
   step(dt) {
@@ -867,14 +879,14 @@ export class ParticleSceneEngine {
     gl.uniformMatrix4fv(glow.uniforms._World, false, this.glowWorld);
     gl.uniform1f(glow.uniforms._AspectRatio, 1.35);
     gl.uniform1f(glow.uniforms._Scale, 5.6);
-    gl.uniform1f(glow.uniforms._Opacity, 0.055);
-    gl.uniform1f(glow.uniforms._Additive, 0.28);
+    gl.uniform1f(glow.uniforms._Opacity, 0.055 * (1.0 - this.dayAmount * 0.78));
+    gl.uniform1f(glow.uniforms._Additive, 0.28 * (1.0 - this.dayAmount * 0.6));
     gl.uniform1f(glow.uniforms._RayDistance, 0.42);
     gl.bindVertexArray(this.glowMesh.vao);
     gl.drawElements(gl.TRIANGLES, this.glowMesh.count, this.glowMesh.indexType, 0);
 
-    // 3f. Fluttering Glowing Sakura Petals + 3-Frame Soft Motion Trails
-    gl.blendFunc(gl.ONE, gl.ONE);
+    // 3f. Fluttering Sakura Petals (continuous additive night <-> premultiplied alpha day)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
 
     const part = this.progs.particles;
@@ -887,6 +899,7 @@ export class ParticleSceneEngine {
     gl.uniformMatrix4fv(part.uniforms._ViewProjection1, false, this.vpHistory[1]);
     gl.uniformMatrix4fv(part.uniforms._ViewProjection2, false, this.vpHistory[2]);
     gl.uniform1f(part.uniforms._Time, this.time);
+    gl.uniform1f(part.uniforms._DayAmount, this.dayAmount);
     gl.uniform1f(part.uniforms._IntroBrightness, 1.0);
     gl.uniform1f(part.uniforms._PointSize, this.params.pointSize);
     gl.uniform1f(part.uniforms._ScreenHeight, this.height);
@@ -917,8 +930,10 @@ export class ParticleSceneEngine {
     gl.uniform2f(bf.uniforms._SourceTexelSize, 1 / this.width, 1 / this.height);
     gl.uniform1f(bf.uniforms._RotateSample, 0.0);
     gl.uniform1f(bf.uniforms._PassBoost, 0.0);
-    gl.uniform1f(bf.uniforms._Threshold, this.params.bloomThreshold);
-    gl.uniform1f(bf.uniforms._Strength, this.params.bloomStrength);
+    const bloomThreshold = this.params.bloomThreshold + (0.94 - this.params.bloomThreshold) * this.dayAmount;
+    const bloomStrength = this.params.bloomStrength * (1.0 - this.dayAmount * 0.50);
+    gl.uniform1f(bf.uniforms._Threshold, bloomThreshold);
+    gl.uniform1f(bf.uniforms._Strength, bloomStrength);
     gl.drawElements(gl.TRIANGLES, this.fsTriMesh.count, this.fsTriMesh.indexType, 0);
 
     const bb = this.progs.bloomBlur;
@@ -962,6 +977,7 @@ export class ParticleSceneEngine {
     gl.uniform2f(bl.uniforms._SourceTexelSize, 1 / topBloom.width, 1 / topBloom.height);
     gl.uniform1f(bl.uniforms._RotateSample, 0.0);
     gl.uniform1f(bl.uniforms._NoiseAmount, 0.01);
+    gl.uniform1f(bl.uniforms._VignetteStrength, 3.2 - this.dayAmount * 1.9);
     gl.uniform1f(bl.uniforms._Floor, 0.0);
     gl.uniform3f(bl.uniforms._FloorColor, 0.0392, 0.0392, 0.0392);
     gl.drawElements(gl.TRIANGLES, this.fsTriMesh.count, this.fsTriMesh.indexType, 0);
