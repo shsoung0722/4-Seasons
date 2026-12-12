@@ -6,7 +6,9 @@ const hint = document.getElementById('hint');
 const panel = document.getElementById('panel');
 const btnToggle = document.getElementById('btn-toggle');
 const btnRush = document.getElementById('btn-rush');
+const btnResetView = document.getElementById('btn-reset-view');
 const btnReset = document.getElementById('btn-reset');
+const btnAutoOrbit = document.getElementById('btn-auto-orbit');
 const btnLamp = document.getElementById('btn-lamp');
 const modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
 
@@ -29,43 +31,109 @@ if (engine) {
     }
   };
 
-  const updatePointer = (e) => {
+  const updateHoverPointer = (e) => {
     const rect = canvas.getBoundingClientRect();
     const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     const ndcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
     engine.setPointer(ndcX, ndcY, true);
   };
 
-  canvas.addEventListener('pointermove', (e) => {
-    updatePointer(e);
-    markInteracted();
-  });
+  // Multi-pointer map supporting smooth left-drag orbit & two-finger touch pinch zoom
+  const activePointers = new Map();
+  let lastPinchDist = null;
+
+  const getPinchDistance = () => {
+    const pts = Array.from(activePointers.values());
+    if (pts.length < 2) return null;
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  };
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
-    updatePointer(e);
-    engine.setRush(true);
-    btnRush.dataset.active = 'true';
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    lastPinchDist = activePointers.size >= 2 ? getPinchDistance() : null;
+    engine.setDragging(true);
+    canvas.dataset.dragging = 'true';
     markInteracted();
   });
 
-  const endPointerRush = () => {
+  canvas.addEventListener('pointermove', (e) => {
+    if (activePointers.has(e.pointerId)) {
+      const prev = activePointers.get(e.pointerId);
+      const dx = e.clientX - prev.x;
+      const dy = e.clientY - prev.y;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size >= 2) {
+        const pinchDist = getPinchDistance();
+        if (pinchDist && lastPinchDist && lastPinchDist > 4) {
+          const factor = lastPinchDist / pinchDist;
+          engine.zoomBy(factor);
+        }
+        lastPinchDist = pinchDist;
+      } else {
+        // Orbit around the cherry blossom tree: horizontal -> 360° azimuth, vertical -> elevation
+        const sensitivity = 0.0055;
+        engine.orbitBy(-dx * sensitivity, dy * sensitivity);
+      }
+      return;
+    }
+
+    // Hovering without dragging guides petals & illuminates grass with cursor lamp
+    updateHoverPointer(e);
+  });
+
+  const endPointer = (e) => {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) lastPinchDist = null;
+    if (activePointers.size === 0) {
+      engine.setDragging(false);
+      canvas.dataset.dragging = 'false';
+    }
+  };
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  canvas.addEventListener('pointerleave', () => {
+    if (activePointers.size === 0) {
+      engine.setPointer(0, 0, false);
+    }
+  });
+
+  // Smooth exponential mouse-wheel / trackpad zoom focused on the cherry blossom tree
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const clamped = Math.max(-180, Math.min(180, e.deltaY));
+    engine.zoomBy(Math.exp(clamped * 0.0012));
+    markInteracted();
+  }, { passive: false });
+
+  // Double-click canvas smoothly returns to the default hero framing
+  canvas.addEventListener('dblclick', () => {
+    engine.resetCamera();
+    markInteracted();
+  });
+
+  window.addEventListener('blur', () => {
+    activePointers.clear();
+    lastPinchDist = null;
+    engine.setDragging(false);
+    canvas.dataset.dragging = 'false';
+    engine.setPointer(0, 0, false);
     engine.setRush(false);
     btnRush.dataset.active = 'false';
-  };
-  canvas.addEventListener('pointerup', endPointerRush);
-  canvas.addEventListener('pointercancel', endPointerRush);
-  window.addEventListener('blur', () => {
-    engine.setPointer(0, 0, false);
-    endPointerRush();
   });
 
   window.addEventListener('keydown', (e) => {
+    if (document.activeElement?.tagName === 'INPUT') return;
     if (e.code === 'Space' && !e.repeat && document.activeElement?.tagName !== 'BUTTON') {
       e.preventDefault();
       engine.setRush(true);
       btnRush.dataset.active = 'true';
+      markInteracted();
+    } else if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey) {
+      engine.resetCamera();
       markInteracted();
     }
   });
@@ -91,8 +159,19 @@ if (engine) {
     btnRush.dataset.active = String(rushPinned);
   });
 
+  btnResetView.addEventListener('click', () => {
+    engine.resetCamera();
+  });
+
   btnReset.addEventListener('click', () => {
     engine.triggerReset();
+  });
+
+  btnAutoOrbit.addEventListener('click', () => {
+    const next = !engine.params.autoOrbit;
+    engine.params.autoOrbit = next;
+    btnAutoOrbit.setAttribute('aria-pressed', String(next));
+    btnAutoOrbit.textContent = next ? 'On' : 'Off';
   });
 
   btnLamp.addEventListener('click', () => {

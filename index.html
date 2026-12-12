@@ -7,19 +7,19 @@
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <canvas id="gl-canvas" aria-label="Interactive WebGL2 spring night cherry blossom tree and grass meadow scene"></canvas>
+  <canvas id="gl-canvas" aria-label="Interactive 3D WebGL2 spring night cherry blossom tree and grass meadow scene"></canvas>
 
   <div id="error-banner" class="error-banner" hidden role="alert"></div>
 
-  <p id="hint" class="hint">Move cursor to guide petals · Hold click or Space for petal rush</p>
+  <p id="hint" class="hint">Drag to orbit 360° · Scroll to zoom · Double-click or R to reset · Space for petal rush</p>
 
   <div class="hud-anchor">
     <section id="panel" class="panel" aria-label="Scene controls" data-open="false">
       <div class="panel-header">
         <span class="panel-title">Sakura Night</span>
         <div class="panel-actions">
-          <button id="btn-rush" type="button" class="chip-btn" title="Hold or click for a burst of cherry blossom wind">Petal Rush</button>
-          <button id="btn-reset" type="button" class="chip-btn">Reset</button>
+          <button id="btn-rush" type="button" class="chip-btn" title="Hold Space or click for a burst of cherry blossom wind">Petal Rush</button>
+          <button id="btn-reset-view" type="button" class="chip-btn" title="Reset camera to default hero view (R)">Reset view</button>
         </div>
       </div>
 
@@ -49,8 +49,18 @@
       <div class="control-divider"></div>
 
       <div class="control-row-inline">
+        <span>Auto orbit</span>
+        <button id="btn-auto-orbit" type="button" class="toggle-btn" aria-pressed="false">Off</button>
+      </div>
+
+      <div class="control-row-inline">
         <span>Cursor lamp</span>
         <button id="btn-lamp" type="button" class="toggle-btn" aria-pressed="true">On</button>
+      </div>
+
+      <div class="control-row-inline">
+        <span>Petals</span>
+        <button id="btn-reset" type="button" class="chip-btn">Respawn</button>
       </div>
 
       <div class="view-modes" role="radiogroup" aria-label="Render pass view">

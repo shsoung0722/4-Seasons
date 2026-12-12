@@ -56,15 +56,19 @@ function tileFbm(u, v, basePeriod, octaves, lacunarity = 2, gain = 0.5) {
   return sum / norm;
 }
 
+export const TERRAIN_SCALE = 24.0;
+export const TERRAIN_OFFSET_Y = -1.0;
+export const TERRAIN_OFFSET_Z = 0.0;
+
 // ---------------------------------------------------------------------------
-// 1. Gentle Rolling Spring Meadow Terrain Maps (512x512)
+// 1. Gentle Rolling 360° Spring Meadow Terrain Maps (512x512)
 // ---------------------------------------------------------------------------
 export function generateTerrainMaps(size = 512) {
   const heights = new Float32Array(size * size);
 
-  // Terrain world transform: pos * 20 + (0, -1, 2)
-  // Camera ~ (-1.06, -1.25, -3.01) => local (-0.053, -0.012, -0.25)
-  // Cherry Tree rooted at (0, groundY, 7.72) => local (0, h, 0.286)
+  // Terrain world transform: pos * 24 + (0, -1, 0)
+  // Cherry Tree rooted squarely at world (0, groundY, 0) => local (0, h, 0)
+  // Rolling hills encircle the meadow evenly in all 360° for full orbit viewing
   for (let y = 0; y < size; y++) {
     const v = y / size;
     const lz = v * 2 - 1;
@@ -72,24 +76,20 @@ export function generateTerrainMaps(size = 512) {
       const u = x / size;
       const lx = u * 2 - 1;
 
-      // Soft sweeping meadow basin with gentle distant hills
-      const sideHill = Math.pow(Math.min(Math.abs(lx) * 1.15, 1.0), 2.2) * 0.085;
-      const distantHill = Math.max(0, lz - 0.36) * 0.135;
+      const r = Math.hypot(lx, lz);
+      // Graceful 360° surrounding meadow rim hills so every orbit angle frames moonlit slopes
+      const rimFactor = Math.max(0, (r - 0.34) / 0.66);
+      const surroundingHills = Math.pow(rimFactor, 2.05) * 0.145
+        * (0.78 + 0.22 * Math.sin(Math.atan2(lz, lx) * 3.0 + 0.6));
 
-      // Gentle raised grassy knoll under the cherry blossom tree at (0, 0.286)
-      const dxTree = lx - 0.0;
-      const dzTree = lz - 0.286;
-      const knoll = Math.exp(-(dxTree * dxTree * 14.0 + dzTree * dzTree * 18.0)) * 0.036;
+      // Gentle central grassy knoll cradling the cherry blossom tree at (0, 0)
+      const knoll = Math.exp(-(r * r) * 22.0) * 0.038;
 
-      // Smooth rolling organic meadow waves (no jagged rocks!)
-      const rolling = (tileFbm(u, v, 4, 4, 2, 0.48) - 0.5) * 0.055;
-      const softTufts = (tileFbm(u, v, 24, 3, 2, 0.5) - 0.5) * 0.0055;
+      // Smooth rolling organic meadow undulations
+      const rolling = (tileFbm(u, v, 4, 4, 2, 0.48) - 0.5) * 0.048;
+      const softTufts = (tileFbm(u, v, 24, 3, 2, 0.5) - 0.5) * 0.005;
 
-      // Keep foreground slightly lower so camera glides smoothly above the grass tips
-      const camDist = Math.hypot(lx - (-0.05), lz - (-0.25));
-      const camDip = Math.exp(-camDist * camDist * 14.0) * -0.022;
-
-      heights[y * size + x] = -0.088 + sideHill + distantHill + knoll + rolling + softTufts + camDip;
+      heights[y * size + x] = -0.072 + surroundingHills + knoll + rolling + softTufts;
     }
   }
 
@@ -99,22 +99,21 @@ export function generateTerrainMaps(size = 512) {
   const roughnessRGBA = new Uint8Array(size * size * 4);
 
   const cellSpan = 2.0 / size;
-  const skyDir = [0.38638225, 0.42737988, 0.81734645];
-  // Crown light center floats ~2.2 units above the tree base
-  const treeBaseY = sampleTerrainWorldY(heights, size, 0, 7.72);
-  const crownLightPos = [0, treeBaseY + 2.35, 7.72];
+  const skyDir = [0.42, 0.34, 0.841];
+  const treeBaseY = sampleTerrainWorldY(heights, size, 0, 0);
+  const crownLightPos = [0, treeBaseY + 2.65, 0];
 
   for (let y = 0; y < size; y++) {
     const ym = (y - 1 + size) % size;
     const yp = (y + 1) % size;
     const v = y / size;
-    const wz = (v * 2 - 1) * 20 + 2;
+    const wz = (v * 2 - 1) * TERRAIN_SCALE + TERRAIN_OFFSET_Z;
 
     for (let x = 0; x < size; x++) {
       const xm = (x - 1 + size) % size;
       const xp = (x + 1) % size;
       const u = x / size;
-      const wx = (u * 2 - 1) * 20;
+      const wx = (u * 2 - 1) * TERRAIN_SCALE;
 
       const idx = y * size + x;
       const h = heights[idx];
@@ -134,12 +133,11 @@ export function generateTerrainMaps(size = 512) {
       heightMapRGBA[idx * 4 + 2] = nz;
       heightMapRGBA[idx * 4 + 3] = h;
 
-      const wy = h * 20 - 1;
+      const wy = h * TERRAIN_SCALE + TERRAIN_OFFSET_Y;
 
       // Soft meadow AO + moonlight sky channel (.r)
       const skyDot = Math.max(0, nx * skyDir[0] + ny * skyDir[1] + nz * skyDir[2]);
-      // Subtle trunk shadow right under the tree trunk base
-      const trunkDist = Math.hypot(wx - 0, wz - 7.72);
+      const trunkDist = Math.hypot(wx, wz);
       const trunkShadow = 0.55 + 0.45 * Math.min(1.0, trunkDist / 1.4);
       const skyBake = Math.min(1.0, (0.36 + 0.48 * skyDot + 0.16 * Math.max(0, ny)) * trunkShadow);
 
@@ -183,8 +181,8 @@ export function generateTerrainMaps(size = 512) {
 }
 
 export function sampleTerrainWorldY(heights, size, wx, wz, floorDrop = 0) {
-  const lx = wx * 0.05;
-  const lz = (wz - 2.0) * 0.05;
+  const lx = wx / TERRAIN_SCALE;
+  const lz = (wz - TERRAIN_OFFSET_Z) / TERRAIN_SCALE;
   const u = lx * 0.5 + 0.5;
   const v = lz * 0.5 + 0.5;
   if (u < 0 || u > 1 || v < 0 || v > 1) return -2.5;
@@ -201,7 +199,7 @@ export function sampleTerrainWorldY(heights, size, wx, wz, floorDrop = 0) {
   const h01 = heights[y1 * size + x0];
   const h11 = heights[y1 * size + x1];
   const h = (h00 * (1 - tx) + h10 * tx) * (1 - ty) + (h01 * (1 - tx) + h11 * tx) * ty;
-  return (h + floorDrop) * 20.0 - 1.0;
+  return (h + floorDrop) * TERRAIN_SCALE + TERRAIN_OFFSET_Y;
 }
 
 // ---------------------------------------------------------------------------
@@ -466,6 +464,15 @@ export function createCherryBlossomTreeData() {
       r0: 0.095, r1: 0.03,
       subCount: 2,
     },
+    // Rear-left graceful bough so 360° back-view silhouette is equally rich and sculptural
+    {
+      startT: 0.84,
+      p1: [0.46, 2.05, 0.52],
+      p2: [1.12, 2.75, 1.18],
+      p3: [1.72, 2.65, 1.62],
+      r0: 0.115, r1: 0.036,
+      subCount: 3,
+    },
   ];
 
   for (const b of mainBoughs) {
@@ -632,40 +639,32 @@ export function createGrassBladeGeometryData() {
   return { positions, indices };
 }
 
-export function createGrassInstancesData(count = 45000) {
+export function createGrassInstancesData(count = 60000) {
   const rand = createRNG(88421);
-  // aInstancePos: vec4(worldX, worldZ, heightScale, yaw)
-  // aInstanceMeta: vec4(lean, hueShift, phase, petalFlag)
+  // Full 360° radial distribution centered on the cherry blossom tree at (0, 0)
+  // Dense around the tree knoll and orbiting ring so every angle & zoom level looks lush
   const instPos = new Float32Array(count * 4);
   const instMeta = new Float32Array(count * 4);
 
   let p = 0;
   let m = 0;
   for (let i = 0; i < count; i++) {
-    // Concentrate density in the visible foreground & mid-ground valley around the cherry tree
-    // Camera sits at z ~ -3.0 looking toward +Z (tree at (0, 7.72))
-    const uDepth = rand();
-    // Bias slightly toward foreground/midground where individual blades read most clearly
-    const wz = -2.2 + Math.pow(uDepth, 1.25) * 20.5;
-    // Perspective frustum width expands with distance from camera (z = -3)
-    const distFromCam = Math.max(1.2, wz + 3.0);
-    const halfSpanX = Math.min(18.5, distFromCam * 0.98 + 2.5);
-    const wx = (rand() * 2 - 1) * halfSpanX - 0.35;
+    const theta = rand() * Math.PI * 2;
+    // Denser near/mid meadow (r in [0.45, 20.5]) so close-up zoom & 360° orbit stay velvety
+    const distTrunk = 0.42 + Math.pow(rand(), 1.18) * 20.0;
+    const wx = Math.cos(theta) * distTrunk;
+    const wz = Math.sin(theta) * distTrunk;
 
-    // Slight natural clearing directly inside the tree trunk footprint (radius < 0.35)
-    const distTrunk = Math.hypot(wx, wz - 7.72);
-    const heightBase = distTrunk < 0.55 ? 0.14 + rand() * 0.14 : 0.24 + rand() * 0.38;
-    // Slightly taller wispy meadow blades near foreground edges & around the knoll
-    const bladeH = heightBase * (0.85 + 0.35 * Math.sin(wx * 0.45 + wz * 0.35));
+    const heightBase = distTrunk < 0.72 ? 0.15 + rand() * 0.14 : 0.25 + rand() * 0.36;
+    const bladeH = heightBase * (0.85 + 0.32 * Math.sin(wx * 0.45 + wz * 0.35));
     const yaw = rand() * Math.PI * 2;
 
     const lean = 0.14 + rand() * 0.34;
     const hueShift = rand();
     const phase = rand() * Math.PI * 2;
 
-    // Scatter occasional fallen cherry blossom tips nestled in the grass, richest near the tree
     const treeRing = Math.exp(-(distTrunk * distTrunk) / 28.0);
-    const petalFlag = rand() < (0.015 + treeRing * 0.085) ? 1.0 : 0.0;
+    const petalFlag = rand() < (0.015 + treeRing * 0.09) ? 1.0 : 0.0;
 
     instPos[p++] = wx;
     instPos[p++] = wz;

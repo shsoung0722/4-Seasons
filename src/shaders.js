@@ -972,8 +972,10 @@ void main(void) {
   float life = smoothstep(.5, .38, abs(age - .5));
   float size = life * sizeRand * mix(1.22, 0.55, trail);
 
-  gl_PointSize = clamp(size * _PointSize * _ScreenHeight / max(gl_Position.w, 0.2), 0.0, 64.0);
-  if (size <= 0.001 || gl_Position.w <= 0.1) gl_Position = vec4(2., 2., 2., 1.);
+  // Soft near-camera size cap & gentle fade so close-up zooming never bloats petals over the lens
+  float nearFade = smoothstep(0.55, 2.1, gl_Position.w);
+  gl_PointSize = clamp(size * _PointSize * _ScreenHeight / max(gl_Position.w, 0.65), 0.0, 36.0);
+  if (size <= 0.001 || gl_Position.w <= 0.45) gl_Position = vec4(2., 2., 2., 1.);
 
   // 3-tone sakura palette: pink -> soft pink -> white-pink
   float seed = fract(sin(dot(aData.xy, vec2(269.5, 183.3))) * 43758.5453);
@@ -985,7 +987,7 @@ void main(void) {
     : mix(c1, c2, (seed - 0.5) * 2.0);
 
   // Head petal is brighter & crisper; motion trail tapers off delicately
-  float trailFade = mix(1.45, 0.26, pow(trail, 0.75));
+  float trailFade = mix(1.45, 0.26, pow(trail, 0.75)) * nearFade;
   vColor = vec4(c * (_Brightness * _IntroBrightness * trailFade), 1.);
 
   // Unique 3D flutter rotation per particle

@@ -33,8 +33,12 @@ body {
   display: block;
   width: 100vw;
   height: 100vh;
-  cursor: crosshair;
+  cursor: grab;
   touch-action: none;
+}
+
+#gl-canvas[data-dragging="true"] {
+  cursor: grabbing;
 }
 
 .hint {
