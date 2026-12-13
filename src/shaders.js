@@ -1094,8 +1094,8 @@ void main(void) {
     return;
   }
 
-  // Summer foliage grows fuller & denser; winter sprigs shrink smoothly as they shed
-  float seasonSize = (1.0 + 0.24 * _Seasons.y + 0.08 * _Seasons.z) * (0.35 + 0.65 * shedMask);
+  // Compact cards for Summer & Autumn so each 8-leaf twig spray renders delicate, realistic small leaves
+  float seasonSize = (1.0 - 0.10 * _Seasons.y - 0.08 * _Seasons.z) * (0.35 + 0.65 * shedMask);
   float size = aInstPosSize.w * seasonSize;
 
   float hFactor = smoothstep(0.4, 4.8, local.y);
@@ -1149,21 +1149,23 @@ float sakuraFlower(vec2 p, float radius) {
   return smoothstep(radius * petals, radius * petals * 0.72, r);
 }
 
-// Summer: lush pointed broadleaf oval leaf
+// Summer: crisp miniature pointed broadleaf oval leaf
 float summerLeaf(vec2 p, float angle, float radius) {
   float cs = cos(angle), sn = sin(angle);
   vec2 q = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
-  float taper = mix(0.65, 1.05, smoothstep(-radius, radius * 0.4, q.y));
-  float d = length(vec2(q.x * 1.55 / max(taper, 0.3), q.y));
-  return smoothstep(radius, radius * 0.70, d);
+  float taper = mix(0.62, 1.04, smoothstep(-radius, radius * 0.35, q.y));
+  float d = length(vec2(q.x * 1.72 / max(taper, 0.28), q.y));
+  return smoothstep(radius, radius * 0.68, d);
 }
 
-// Autumn: sharp 5-pointed maple leaf star
-float mapleLeaf(vec2 p, float radius) {
-  float r = length(p);
-  float a = atan(p.y, p.x);
-  float star = 0.56 + 0.44 * pow(0.5 + 0.5 * cos(5.0 * a - 1.57), 1.45);
-  return smoothstep(radius * star, radius * star * 0.70, r);
+// Autumn: crisp miniature 5-pointed maple leaf with per-leaf rotation
+float mapleLeaf(vec2 p, float angle, float radius) {
+  float cs = cos(angle), sn = sin(angle);
+  vec2 q = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+  float r = length(q);
+  float a = atan(q.y, q.x);
+  float star = 0.48 + 0.52 * pow(0.5 + 0.5 * cos(5.0 * a - 1.57), 1.55);
+  return smoothstep(radius * star, radius * star * 0.66, r);
 }
 
 void main(void) {
@@ -1173,36 +1175,112 @@ void main(void) {
   vec2 p1 = vUV - vec2(-0.32, -0.22);
   vec2 p2 = vUV - vec2( 0.34, -0.18);
 
-  float springA = max(sakuraFlower(p0, 0.52), max(sakuraFlower(p1, 0.48), sakuraFlower(p2, 0.46)));
-  float summerA = max(summerLeaf(p0, 0.2, 0.62), max(summerLeaf(p1, -0.8, 0.58), summerLeaf(p2, 0.9, 0.56)));
-  float autumnA = max(mapleLeaf(p0, 0.60), max(mapleLeaf(p1, 0.54), mapleLeaf(p2, 0.52)));
+  // Spring: 3-flower x 5-petal sakura cluster
+  float springA = 0.0;
+  if (_Seasons.x > 0.005) {
+    springA = max(sakuraFlower(p0, 0.52), max(sakuraFlower(p1, 0.48), sakuraFlower(p2, 0.46)));
+  }
+
+  // Summer & Autumn: 8-leaf miniature twig cluster with per-leaf shade variation & overlap edge separation
+  float summerA = 0.0;
+  float autumnA = 0.0;
+  float sumBestK = 0.0;
+  float autBestK = 0.0;
+  float sumSecond = 0.0;
+  float autSecond = 0.0;
+  float leafVein = 0.0;
+  float leafRadial = 0.5;
+
+  if (_Seasons.y + _Seasons.z > 0.005) {
+    const vec2 leafOffsets[8] = vec2[8](
+      vec2( 0.00,  0.48),
+      vec2(-0.44,  0.26),
+      vec2( 0.46,  0.22),
+      vec2(-0.18,  0.04),
+      vec2( 0.22, -0.04),
+      vec2(-0.50, -0.26),
+      vec2( 0.44, -0.32),
+      vec2( 0.02, -0.46)
+    );
+    const float leafAngles[8] = float[8](
+       0.12, -0.82,  0.86, -0.34,
+       0.42, -1.12,  1.05, -0.15
+    );
+    const float leafRadii[8] = float[8](
+      0.24, 0.23, 0.22, 0.25,
+      0.24, 0.22, 0.23, 0.25
+    );
+
+    vec2 bestLP = vec2(0.0);
+    float bestAng = 0.0;
+    float bestRad = 0.24;
+
+    for (int k = 0; k < 8; k++) {
+      float fk = float(k);
+      vec2 jitter = vec2(
+        sin(vSeed * 31.7 + fk * 2.13),
+        cos(vSeed * 47.3 + fk * 3.41)
+      ) * 0.06;
+      vec2 lp = vUV - (leafOffsets[k] + jitter);
+      float ang = leafAngles[k] + (vSeed - 0.5) * 0.55;
+      float rad = leafRadii[k];
+
+      if (_Seasons.y > 0.005) {
+        float sm = summerLeaf(lp, ang, rad);
+        if (sm > summerA) {
+          sumSecond = summerA;
+          summerA = sm;
+          sumBestK = fk;
+          if (_Seasons.y >= _Seasons.z) {
+            bestLP = lp;
+            bestAng = ang;
+            bestRad = rad;
+          }
+        } else if (sm > sumSecond) {
+          sumSecond = sm;
+        }
+      }
+
+      if (_Seasons.z > 0.005) {
+        float am = mapleLeaf(lp, ang, rad + 0.03);
+        if (am > autumnA) {
+          autSecond = autumnA;
+          autumnA = am;
+          autBestK = fk;
+          if (_Seasons.z > _Seasons.y) {
+            bestLP = lp;
+            bestAng = ang;
+            bestRad = rad + 0.03;
+          }
+        } else if (am > autSecond) {
+          autSecond = am;
+        }
+      }
+    }
+
+    // Fine midrib vein & radial tip coordinate inside the winning miniature leaf
+    float csV = cos(bestAng), snV = sin(bestAng);
+    vec2 qV = vec2(bestLP.x * csV - bestLP.y * snV, bestLP.x * snV + bestLP.y * csV);
+    leafVein = smoothstep(0.026, 0.004, abs(qV.x)) * smoothstep(bestRad * 0.85, 0.0, length(qV));
+    leafRadial = smoothstep(0.04, bestRad, length(bestLP));
+  }
 
   float activeLeafWeight = max(_Seasons.x + _Seasons.y + _Seasons.z, 0.001);
   float alpha = (springA * _Seasons.x + summerA * _Seasons.y + autumnA * _Seasons.z) / activeLeafWeight;
   alpha *= vShedAlpha;
 
-  if (alpha < 0.20) discard;
+  if (alpha < 0.22) discard;
 
   float c0 = smoothstep(0.16, 0.02, length(p0));
   float c1 = smoothstep(0.14, 0.02, length(p1));
   float c2 = smoothstep(0.14, 0.02, length(p2));
   float centerMask = clamp(c0 + c1 + c2, 0.0, 1.0);
-  // Crisp miniature golden-rose stamen dot inside sakura flower centers
   float stamenMask = clamp(
     smoothstep(0.075, 0.015, length(p0)) +
     smoothstep(0.068, 0.015, length(p1)) +
     smoothstep(0.065, 0.015, length(p2)),
     0.0, 1.0
   );
-  // Subtle leaf midrib vein for Summer broadleaves & Autumn maple leaves
-  float vein = max(
-    smoothstep(0.055, 0.008, abs(p0.x)) * smoothstep(0.45, 0.0, length(p0)),
-    max(
-      smoothstep(0.055, 0.008, abs(p1.x * 0.7 + p1.y * 0.7)) * smoothstep(0.42, 0.0, length(p1)),
-      smoothstep(0.055, 0.008, abs(p2.x * 0.6 - p2.y * 0.8)) * smoothstep(0.40, 0.0, length(p2))
-    )
-  );
-  // Radial distance from nearest blossom/leaf center for natural edge color gradient
   float radialEdge = smoothstep(0.10, 0.48, min(length(p0), min(length(p1), length(p2))));
 
   vec3 toCrown = vWorldPos - _LightPosition;
@@ -1211,14 +1289,18 @@ void main(void) {
   vec3 Lsun = normalize(_SkyLightDirection);
   vec3 viewDir = normalize(vWorldPos - _CameraPosition);
 
-  // 3D Volumetric Canopy Ambient Occlusion (rich deep inner volume vs luminous sunlit outer layer!)
   float crownAO = mix(0.56, 1.08, smoothstep(0.55, 2.65, crownDist));
   float sunSide = dot(fromCenter, Lsun) * 0.5 + 0.5;
   float topGrad = smoothstep(-0.8, 0.85, fromCenter.y);
   float backlit = pow(max(0.0, dot(viewDir, Lsun)), 3.2) * (0.4 + 0.6 * topGrad);
-  float toneVar = fract(vSeed * 3.71);
 
-  // --- Spring sakura palette (rose throat -> soft pastel petals -> bright translucent tip + golden stamen) ---
+  // Per-leaf deterministic color/shade variation + subtle rim & overlap contact AO so tiny leaves stay crisp
+  float sumLeafVar = fract(vSeed * 13.7 + sumBestK * 0.381966);
+  float autLeafVar = fract(vSeed * 17.3 + autBestK * 0.618034);
+  float sumEdgeAO = mix(0.78, 1.02, smoothstep(0.22, 0.72, summerA)) * mix(1.0, 0.84, smoothstep(0.25, 0.85, sumSecond));
+  float autEdgeAO = mix(0.78, 1.02, smoothstep(0.22, 0.72, autumnA)) * mix(1.0, 0.84, smoothstep(0.25, 0.85, autSecond));
+
+  // --- Spring sakura palette ---
   vec3 sprTipTint = mix(vBaseSeedColor, vec3(1.0, 0.95, 0.98), radialEdge * 0.35);
   vec3 sprN = mix(sprTipTint * vec3(0.84, 0.54, 0.72), sprTipTint * vec3(1.14, 1.07, 1.12), 0.32 + 0.46 * sunSide + 0.22 * topGrad);
   sprN = mix(sprN, vec3(0.82, 0.24, 0.46), centerMask * 0.56);
@@ -1231,26 +1313,27 @@ void main(void) {
   sprD = sprD * (0.54 + 0.48 * sunSide + 0.26 * topGrad) * crownAO * vec3(1.04, 0.99, 0.98)
        + vec3(1.0, 0.82, 0.90) * backlit * 0.28;
 
-  // --- Summer lush emerald / lime broadleaf palette (crisp midrib vein + warm sunlit subsurface translucency) ---
-  vec3 sumDeep   = vec3(0.045, 0.24, 0.09);
-  vec3 sumMid    = vec3(0.15, 0.50, 0.16);
-  vec3 sumBright = vec3(0.42, 0.74, 0.21);
-  vec3 sumBase   = mix(sumDeep, mix(sumMid, sumBright, toneVar), 0.22 + 0.45 * topGrad + 0.33 * sunSide);
-  sumBase += vec3(0.12, 0.22, 0.05) * vein;
+  // --- Summer lush emerald / lime miniature broadleaf spray ---
+  vec3 sumDeep   = vec3(0.04, 0.22, 0.085);
+  vec3 sumMid    = vec3(0.14, 0.48, 0.15);
+  vec3 sumBright = vec3(0.42, 0.74, 0.20);
+  vec3 sumBase   = mix(sumDeep, mix(sumMid, sumBright, sumLeafVar), 0.20 + 0.45 * topGrad + 0.35 * sunSide);
+  sumBase *= mix(0.80, 1.18, sumLeafVar) * sumEdgeAO;
+  sumBase += vec3(0.12, 0.22, 0.05) * leafVein;
   vec3 sumN = sumBase * (0.32 + 0.38 * topGrad + 0.32 * sunSide) * crownAO + vec3(0.08, 0.24, 0.12) * sunSide * 0.45;
   vec3 sumD = sumBase * (0.44 + 0.56 * sunSide + 0.28 * topGrad) * crownAO * vec3(1.06, 1.02, 0.88)
             + vec3(0.62, 0.88, 0.22) * backlit * 0.42;
 
-  // --- Autumn blazing crimson / scarlet / amber / gold maple palette (gold center -> crimson tip + fiery backlight) ---
+  // --- Autumn blazing crimson / scarlet / amber / gold miniature maple spray ---
   vec3 autCrimson = vec3(0.76, 0.08, 0.07);
   vec3 autOrange  = vec3(0.96, 0.33, 0.07);
   vec3 autGold    = vec3(1.00, 0.68, 0.13);
-  vec3 autBase    = toneVar < 0.52
-    ? mix(autCrimson, autOrange, toneVar / 0.52)
-    : mix(autOrange, autGold, (toneVar - 0.52) / 0.48);
-  // Subtle crimson blush toward maple leaf tips + bright golden-amber vein
-  autBase = mix(autBase * vec3(1.08, 1.05, 0.88), autBase * vec3(0.95, 0.58, 0.46), radialEdge * 0.42);
-  autBase += vec3(0.24, 0.14, 0.03) * vein;
+  vec3 autBase    = autLeafVar < 0.52
+    ? mix(autCrimson, autOrange, autLeafVar / 0.52)
+    : mix(autOrange, autGold, (autLeafVar - 0.52) / 0.48);
+  autBase = mix(autBase * vec3(1.08, 1.05, 0.88), autBase * vec3(0.92, 0.56, 0.44), leafRadial * 0.42);
+  autBase *= mix(0.82, 1.16, fract(autLeafVar * 2.7)) * autEdgeAO;
+  autBase += vec3(0.24, 0.14, 0.03) * leafVein;
   vec3 autN = autBase * (0.42 + 0.44 * topGrad + 0.24 * sunSide) * crownAO;
   vec3 autD = autBase * (0.48 + 0.54 * sunSide + 0.24 * topGrad) * crownAO * vec3(1.08, 0.96, 0.86)
             + vec3(1.05, 0.48, 0.14) * backlit * 0.45;

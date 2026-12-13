@@ -27,7 +27,7 @@ import {
   PARTICLE_LIGHTMAP_FRAG,
   BLOOM_VERT,
   makeBloomFrag,
-} from './shaders.js?v=5';
+} from './shaders.js?v=6';
 import {
   TERRAIN_SCALE,
   TERRAIN_OFFSET_Y,
@@ -44,7 +44,7 @@ import {
   generateGlowTextureData,
   createParticleRenderData,
   createParticleLightMapData,
-} from './proceduralAssets.js?v=5';
+} from './proceduralAssets.js?v=6';
 
 export const SEASON_NAMES = ['spring', 'summer', 'autumn', 'winter'];
 

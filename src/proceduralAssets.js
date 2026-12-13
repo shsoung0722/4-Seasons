@@ -571,11 +571,11 @@ export function createCherryBlossomTreeData() {
 
   for (let i = 0; i < blossomAnchors.length; i++) {
     const a = blossomAnchors[i];
-    const sprigCount = 82 + (i % 18);
+    const sprigCount = 118 + (i % 22);
     for (let s = 0; s < sprigCount; s++) {
       const theta = rand() * Math.PI * 2;
       const u = rand() * 2 - 1;
-      // Fill both the dense core (r=0.05..0.5) and lacy outer crown (r=0.5..1.1) with pure sakura sprigs
+      // Fill both the dense core (r=0.05..0.5) and lacy outer crown (r=0.5..1.1) with pure sprigs
       const radialFrac = Math.pow(rand(), 0.58);
       const shellR = (0.06 + radialFrac * 1.04) * a.radius;
       const radXY = Math.sqrt(Math.max(0, 1 - u * u));
@@ -584,7 +584,7 @@ export function createCherryBlossomTreeData() {
       const sy = a.pos[1] + u * shellR * 0.74;
       const sz = a.pos[2] + radXY * Math.sin(theta) * shellR * 1.08;
 
-      const sprigSize = (0.17 + rand() * 0.19) * (radialFrac < 0.45 ? 1.15 : 1.0);
+      const sprigSize = (0.145 + rand() * 0.15) * (radialFrac < 0.42 ? 1.12 : 0.96);
       const heightRatio = Math.max(0, Math.min(1, (sy - 1.5) / 2.8));
       const depthShade = 0.35 * radialFrac + 0.45 * heightRatio + 0.35 * rand();
       const colorIdx = Math.min(palette.length - 1, Math.floor(depthShade * palette.length));

@@ -110,19 +110,12 @@ body {
   cursor: grabbing;
 }
 
-.season-dock {
+.hint {
   position: fixed;
   left: 20px;
-  bottom: 20px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  z-index: 10;
-}
-
-.hint {
-  margin: 0 0 0 4px;
+  bottom: 68px;
+  z-index: 9;
+  margin: 0;
   font-size: 12px;
   letter-spacing: 0.01em;
   color: var(--hint-color);
@@ -135,6 +128,28 @@ body {
   opacity: 0;
 }
 
+.bottom-hud {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.season-dock {
+  position: relative;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  z-index: 1;
+}
+
 .season-switch,
 .time-switch {
   display: inline-flex;
@@ -145,6 +160,7 @@ body {
   background: var(--surface);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  pointer-events: auto;
   transition: background-color 240ms ease, border-color 240ms ease;
 }
 
@@ -173,14 +189,11 @@ body {
 }
 
 .hud-anchor {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
+  position: relative;
+  margin-left: auto;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
-  z-index: 10;
+  align-items: center;
+  z-index: 2;
   pointer-events: none;
 }
 
@@ -188,7 +201,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  pointer-events: auto;
+  pointer-events: none;
 }
 
 .fab-pill {
@@ -203,6 +216,7 @@ body {
   padding: 8px 14px;
   border-radius: 999px;
   cursor: pointer;
+  pointer-events: auto;
   transition: transform 160ms var(--ease-out), border-color 180ms ease, background-color 220ms ease, color 220ms ease;
 }
 
@@ -240,6 +254,9 @@ input[type="range"]:focus-visible {
 }
 
 .panel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
   width: 268px;
   padding: 14px;
   border-radius: 14px;
@@ -252,6 +269,7 @@ input[type="range"]:focus-visible {
   opacity: 1;
   transform: scale(1) translateY(0);
   pointer-events: auto;
+  z-index: 20;
   transition: opacity 180ms var(--ease-out), transform 200ms var(--ease-out), background-color 240ms ease, border-color 240ms ease, color 240ms ease;
 }
 
@@ -387,20 +405,25 @@ input[type="range"] {
   z-index: 20;
 }
 
-@media (max-width: 680px) {
-  .season-dock {
-    left: 12px;
-    bottom: 66px;
-  }
-  .hud-anchor {
-    right: 12px;
-    bottom: 14px;
-  }
-  .season-btn span {
+@media (max-width: 640px) {
+  .hint {
     display: none;
   }
+}
+
+@media (max-width: 460px) {
+  .bottom-hud {
+    left: 10px;
+    right: 10px;
+    bottom: 12px;
+  }
   .season-btn {
-    padding: 7px 10px;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .time-btn {
+    padding: 5px 9px;
+    font-size: 12px;
   }
 }
 
