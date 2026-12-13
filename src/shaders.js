@@ -939,11 +939,13 @@ uniform float _Time;
 uniform float _WindStrength;
 
 out vec3 vWorldPos;
+out vec3 vLocalPos;
 out vec3 vNormal;
 out vec4 vColor;
 
 void main(void) {
   vec3 local = aPos;
+  vLocalPos = aPos;
   float hFactor = smoothstep(0.4, 4.8, local.y);
   float swayPhase = _Time * (1.15 + _WindStrength * 0.4) + local.x * 0.9 + local.z * 0.7;
   float sway = sin(swayPhase) * 0.055 * (0.45 + _WindStrength * 0.85) * hFactor;
@@ -963,6 +965,7 @@ export const TREE_FRAG = /* glsl */ `#version 300 es
 precision highp float;
 
 in vec3 vWorldPos;
+in vec3 vLocalPos;
 in vec3 vNormal;
 in vec4 vColor;
 
@@ -975,43 +978,76 @@ layout(location = 0) out vec4 fragColor;
 
 ${SKY_INCLUDE}
 
+// Lightweight procedural 3D cherry-bark ridges + horizontal lenticels (zero texture cost)
+float barkHeight(vec3 p) {
+  float theta = atan(p.z, p.x);
+  // Deep gnarled vertical fissures spiraling gently up the trunk
+  float furrow1 = sin(theta * 14.0 + p.y * 2.2 + sin(p.y * 4.5 + p.x * 5.0) * 1.4);
+  float furrow2 = cos(theta * 27.0 - p.y * 3.8 + sin(p.z * 7.0) * 1.1);
+  // Subtle horizontal cherry-bark lenticel bands
+  float lenticel = smoothstep(0.55, 0.95, sin(p.y * 28.0 + sin(theta * 6.0) * 1.5)) * 0.35;
+  return furrow1 * 0.45 + furrow2 * 0.25 + lenticel;
+}
+
 void main(void) {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(_CameraPosition - vWorldPos);
   vec3 Lsun = normalize(_SkyLightDirection);
   vec3 Lcrown = normalize(_LightPosition - vWorldPos);
 
-  float sunDiff = max(dot(N, Lsun), 0.0);
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  // Finite-difference procedural bark bump normal in local trunk space
+  float h0 = barkHeight(vLocalPos);
+  float eps = 0.014;
+  vec3 barkGrad = vec3(
+    barkHeight(vLocalPos + vec3(eps, 0.0, 0.0)) - h0,
+    barkHeight(vLocalPos + vec3(0.0, eps, 0.0)) - h0,
+    barkHeight(vLocalPos + vec3(0.0, 0.0, eps)) - h0
+  ) / eps;
+  // Project gradient onto surface tangent plane so normal stays clean
+  barkGrad -= N * dot(barkGrad, N);
+  vec3 Nbump = normalize(N - barkGrad * 0.065);
+
+  float creviceAO = 0.68 + 0.32 * smoothstep(-0.7, 0.65, h0);
+  // Subtle cherry-bark horizontal pale lenticel flecks
+  float lenticelFlecks = smoothstep(0.72, 0.96, sin(vLocalPos.y * 32.0 + sin(vLocalPos.x * 9.0 + vLocalPos.z * 9.0) * 1.8));
+
+  float sunDiff = max(dot(Nbump, Lsun), 0.0);
+  float rim = pow(1.0 - max(dot(Nbump, V), 0.0), 3.0);
   float crownDist = length(_LightPosition - vWorldPos);
   float crownAtt = 1.0 / (1.0 + crownDist * crownDist * 0.28);
-  float crownWrap = max(dot(N, Lcrown) * 0.5 + 0.5, 0.0);
-  float upLight = max(N.y * 0.5 + 0.5, 0.0);
+  float crownWrap = max(dot(Nbump, Lcrown) * 0.5 + 0.5, 0.0);
+  float upLight = max(Nbump.y * 0.5 + 0.5, 0.0);
+
+  // Base woody cherry-mahogany bark + subtle mossy tint near roots in Spring/Summer
+  vec3 barkTint = vColor.rgb * creviceAO + vec3(0.055, 0.038, 0.032) * lenticelFlecks;
+  float rootMoss = smoothstep(0.62, -0.05, vLocalPos.y) * smoothstep(-0.1, 0.65, Nbump.y) * (_Seasons.x * 0.55 + _Seasons.y * 0.90);
+  barkTint = mix(barkTint, vec3(0.09, 0.22, 0.08), rootMoss * 0.65);
 
   // Night bark lighting
-  vec3 barkNightBase = vColor.rgb * 0.62;
+  vec3 barkNightBase = barkTint * 0.68;
   vec3 nightBark = barkNightBase * (_SkyColor * 0.18 + vec3(0.04, 0.03, 0.05))
-    + barkNightBase * _SkyColor * (sunDiff * 0.42 + rim * 0.48)
-    + barkNightBase * _LightColor * _LightColor * (crownWrap * crownAtt * 0.92 + upLight * 0.22) * (1.0 - _Seasons.w * 0.65);
+    + barkNightBase * _SkyColor * (sunDiff * 0.46 + rim * 0.50)
+    + barkNightBase * _LightColor * _LightColor * (crownWrap * crownAtt * 0.94 + upLight * 0.22) * (1.0 - _Seasons.w * 0.65);
 
   // Day bark lighting
-  vec3 barkDayBase = vColor.rgb * vec3(0.92, 0.80, 0.72);
+  vec3 barkDayBase = barkTint * vec3(0.98, 0.84, 0.74);
   float upperShade = mix(0.55, 1.0, smoothstep(2.2, 0.0, crownDist) + _Seasons.w * 0.5);
   vec3 dayBark = barkDayBase * (
-    vec3(1.15, 1.05, 0.92) * (sunDiff * 0.85 * upperShade)
-    + vec3(0.28, 0.38, 0.52) * (0.42 + 0.35 * upLight)
-    + (_LightColor * _LightColor) * 0.32 * crownAtt * (1.0 - _Seasons.w)
+    vec3(1.18, 1.06, 0.92) * (sunDiff * 0.92 * upperShade)
+    + vec3(0.28, 0.38, 0.52) * (0.40 + 0.36 * upLight)
+    + (_LightColor * _LightColor) * 0.30 * crownAtt * (1.0 - _Seasons.w)
   );
 
   vec3 col = mix(nightBark, dayBark, _DayAmount);
 
-  // Winter snow piling softly on upward-facing top surfaces of branches and trunk crooks
+  // Winter snow piling naturally on upward-facing top surfaces + frosty bark crevices
   if (_Seasons.w > 0.01) {
     float snowNoise = 0.5 + 0.5 * sin(vWorldPos.x * 7.5 + vWorldPos.z * 6.3) * cos(vWorldPos.y * 5.2);
-    float snowMask = smoothstep(0.24, 0.68, N.y + (snowNoise - 0.5) * 0.22) * _Seasons.w;
-    vec3 snowNight = vec3(0.55, 0.70, 0.96) * (0.42 + 0.45 * sunDiff + 0.38 * rim);
-    vec3 snowDay   = vec3(0.94, 0.97, 1.02) * (0.58 + 0.52 * sunDiff) + vec3(0.16, 0.24, 0.38) * (1.0 - sunDiff);
-    col = mix(col, mix(snowNight, snowDay, _DayAmount), snowMask * 0.95);
+    float snowMask = smoothstep(0.22, 0.66, Nbump.y + (snowNoise - 0.5) * 0.24) * _Seasons.w;
+    float frostRim = smoothstep(0.35, 0.85, h0) * rim * 0.35 * _Seasons.w;
+    vec3 snowNight = vec3(0.56, 0.72, 0.98) * (0.42 + 0.45 * sunDiff + 0.40 * rim);
+    vec3 snowDay   = vec3(0.95, 0.98, 1.03) * (0.58 + 0.52 * sunDiff) + vec3(0.16, 0.24, 0.38) * (1.0 - sunDiff);
+    col = mix(col, mix(snowNight, snowDay, _DayAmount), clamp(snowMask * 0.96 + frostRim, 0.0, 1.0));
   }
 
   float dist = distance(vWorldPos, _CameraPosition);
@@ -1151,35 +1187,73 @@ void main(void) {
   float c1 = smoothstep(0.14, 0.02, length(p1));
   float c2 = smoothstep(0.14, 0.02, length(p2));
   float centerMask = clamp(c0 + c1 + c2, 0.0, 1.0);
+  // Crisp miniature golden-rose stamen dot inside sakura flower centers
+  float stamenMask = clamp(
+    smoothstep(0.075, 0.015, length(p0)) +
+    smoothstep(0.068, 0.015, length(p1)) +
+    smoothstep(0.065, 0.015, length(p2)),
+    0.0, 1.0
+  );
+  // Subtle leaf midrib vein for Summer broadleaves & Autumn maple leaves
+  float vein = max(
+    smoothstep(0.055, 0.008, abs(p0.x)) * smoothstep(0.45, 0.0, length(p0)),
+    max(
+      smoothstep(0.055, 0.008, abs(p1.x * 0.7 + p1.y * 0.7)) * smoothstep(0.42, 0.0, length(p1)),
+      smoothstep(0.055, 0.008, abs(p2.x * 0.6 - p2.y * 0.8)) * smoothstep(0.40, 0.0, length(p2))
+    )
+  );
+  // Radial distance from nearest blossom/leaf center for natural edge color gradient
+  float radialEdge = smoothstep(0.10, 0.48, min(length(p0), min(length(p1), length(p2))));
 
-  vec3 fromCenter = normalize(vWorldPos - _LightPosition);
-  float sunSide = dot(fromCenter, normalize(_SkyLightDirection)) * 0.5 + 0.5;
+  vec3 toCrown = vWorldPos - _LightPosition;
+  float crownDist = length(toCrown);
+  vec3 fromCenter = toCrown / max(crownDist, 0.001);
+  vec3 Lsun = normalize(_SkyLightDirection);
+  vec3 viewDir = normalize(vWorldPos - _CameraPosition);
+
+  // 3D Volumetric Canopy Ambient Occlusion (rich deep inner volume vs luminous sunlit outer layer!)
+  float crownAO = mix(0.56, 1.08, smoothstep(0.55, 2.65, crownDist));
+  float sunSide = dot(fromCenter, Lsun) * 0.5 + 0.5;
   float topGrad = smoothstep(-0.8, 0.85, fromCenter.y);
+  float backlit = pow(max(0.0, dot(viewDir, Lsun)), 3.2) * (0.4 + 0.6 * topGrad);
   float toneVar = fract(vSeed * 3.71);
 
-  // --- Spring sakura palette ---
-  vec3 sprN = mix(vBaseSeedColor * vec3(0.86, 0.58, 0.74), vBaseSeedColor * vec3(1.12, 1.06, 1.10), 0.35 + 0.45 * sunSide + 0.2 * topGrad);
-  sprN = mix(sprN, vec3(0.82, 0.26, 0.48), centerMask * 0.58) * (0.62 + 0.34 * topGrad + 0.16 * sunSide);
-  vec3 sprD = mix(vBaseSeedColor * vec3(0.76, 0.46, 0.62), mix(vBaseSeedColor, vec3(1.0, 0.96, 0.98), 0.35), 0.25 + 0.52 * sunSide + 0.23 * topGrad);
-  sprD = mix(sprD, vec3(0.86, 0.24, 0.46), centerMask * 0.65) * (0.58 + 0.46 * sunSide + 0.24 * topGrad) * vec3(1.04, 0.99, 0.98);
+  // --- Spring sakura palette (rose throat -> soft pastel petals -> bright translucent tip + golden stamen) ---
+  vec3 sprTipTint = mix(vBaseSeedColor, vec3(1.0, 0.95, 0.98), radialEdge * 0.35);
+  vec3 sprN = mix(sprTipTint * vec3(0.84, 0.54, 0.72), sprTipTint * vec3(1.14, 1.07, 1.12), 0.32 + 0.46 * sunSide + 0.22 * topGrad);
+  sprN = mix(sprN, vec3(0.82, 0.24, 0.46), centerMask * 0.56);
+  sprN = mix(sprN, vec3(1.08, 0.82, 0.52), stamenMask * 0.62);
+  sprN *= (0.58 + 0.38 * topGrad + 0.16 * sunSide) * crownAO;
 
-  // --- Summer lush emerald / lime broadleaf palette ---
-  vec3 sumDeep   = vec3(0.06, 0.28, 0.11);
-  vec3 sumMid    = vec3(0.16, 0.52, 0.17);
-  vec3 sumBright = vec3(0.42, 0.74, 0.22);
-  vec3 sumBase   = mix(sumDeep, mix(sumMid, sumBright, toneVar), 0.25 + 0.45 * topGrad + 0.30 * sunSide);
-  vec3 sumN      = sumBase * (0.34 + 0.36 * topGrad + 0.32 * sunSide) + vec3(0.08, 0.24, 0.12) * sunSide * 0.45;
-  vec3 sumD      = sumBase * (0.48 + 0.54 * sunSide + 0.28 * topGrad) * vec3(1.06, 1.02, 0.88);
+  vec3 sprD = mix(sprTipTint * vec3(0.74, 0.44, 0.62), mix(sprTipTint, vec3(1.0, 0.97, 0.99), 0.36), 0.24 + 0.52 * sunSide + 0.24 * topGrad);
+  sprD = mix(sprD, vec3(0.84, 0.22, 0.44), centerMask * 0.62);
+  sprD = mix(sprD, vec3(1.02, 0.78, 0.40), stamenMask * 0.58);
+  sprD = sprD * (0.54 + 0.48 * sunSide + 0.26 * topGrad) * crownAO * vec3(1.04, 0.99, 0.98)
+       + vec3(1.0, 0.82, 0.90) * backlit * 0.28;
 
-  // --- Autumn blazing crimson / scarlet / amber / gold maple palette ---
-  vec3 autCrimson = vec3(0.78, 0.10, 0.08);
-  vec3 autOrange  = vec3(0.96, 0.34, 0.08);
-  vec3 autGold    = vec3(1.00, 0.68, 0.14);
+  // --- Summer lush emerald / lime broadleaf palette (crisp midrib vein + warm sunlit subsurface translucency) ---
+  vec3 sumDeep   = vec3(0.045, 0.24, 0.09);
+  vec3 sumMid    = vec3(0.15, 0.50, 0.16);
+  vec3 sumBright = vec3(0.42, 0.74, 0.21);
+  vec3 sumBase   = mix(sumDeep, mix(sumMid, sumBright, toneVar), 0.22 + 0.45 * topGrad + 0.33 * sunSide);
+  sumBase += vec3(0.12, 0.22, 0.05) * vein;
+  vec3 sumN = sumBase * (0.32 + 0.38 * topGrad + 0.32 * sunSide) * crownAO + vec3(0.08, 0.24, 0.12) * sunSide * 0.45;
+  vec3 sumD = sumBase * (0.44 + 0.56 * sunSide + 0.28 * topGrad) * crownAO * vec3(1.06, 1.02, 0.88)
+            + vec3(0.62, 0.88, 0.22) * backlit * 0.42;
+
+  // --- Autumn blazing crimson / scarlet / amber / gold maple palette (gold center -> crimson tip + fiery backlight) ---
+  vec3 autCrimson = vec3(0.76, 0.08, 0.07);
+  vec3 autOrange  = vec3(0.96, 0.33, 0.07);
+  vec3 autGold    = vec3(1.00, 0.68, 0.13);
   vec3 autBase    = toneVar < 0.52
     ? mix(autCrimson, autOrange, toneVar / 0.52)
     : mix(autOrange, autGold, (toneVar - 0.52) / 0.48);
-  vec3 autN = autBase * (0.46 + 0.42 * topGrad + 0.24 * sunSide);
-  vec3 autD = autBase * (0.52 + 0.52 * sunSide + 0.24 * topGrad) * vec3(1.08, 0.96, 0.86);
+  // Subtle crimson blush toward maple leaf tips + bright golden-amber vein
+  autBase = mix(autBase * vec3(1.08, 1.05, 0.88), autBase * vec3(0.95, 0.58, 0.46), radialEdge * 0.42);
+  autBase += vec3(0.24, 0.14, 0.03) * vein;
+  vec3 autN = autBase * (0.42 + 0.44 * topGrad + 0.24 * sunSide) * crownAO;
+  vec3 autD = autBase * (0.48 + 0.54 * sunSide + 0.24 * topGrad) * crownAO * vec3(1.08, 0.96, 0.86)
+            + vec3(1.05, 0.48, 0.14) * backlit * 0.45;
 
   vec3 nightCol = (sprN * _Seasons.x + sumN * _Seasons.y + autN * _Seasons.z) / activeLeafWeight;
   vec3 dayCol   = (sprD * _Seasons.x + sumD * _Seasons.y + autD * _Seasons.z) / activeLeafWeight;
@@ -1187,7 +1261,6 @@ void main(void) {
 
   float dist = distance(vWorldPos, _CameraPosition);
   float fog = min(dist * _FogDensity * mix(0.65, 0.32, _DayAmount), 1.0);
-  vec3 viewDir = normalize(vWorldPos - _CameraPosition);
   col = mix(col, getSky(viewDir), fog);
 
   fragColor = vec4(col, 1.0);

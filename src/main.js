@@ -1,4 +1,4 @@
-import { ParticleSceneEngine, SEASON_NAMES } from './engine.js?v=4';
+import { ParticleSceneEngine, SEASON_NAMES } from './engine.js?v=5';
 
 const SEASON_LABELS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 

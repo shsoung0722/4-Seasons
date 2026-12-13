@@ -260,20 +260,22 @@ function appendCurvedBranch(pos, norm, col, idx, p0, p1, p2, p3, r0, r1, rings, 
       radius *= 1 + f * f * 0.55;
     }
 
-    // Dark mahogany / cherry bark color with subtle vertical furrow variation
     for (let j = 0; j < radialSegs; j++) {
       const ang = (j / radialSegs) * Math.PI * 2;
+      const twistAng = ang + (flareBase ? t * 0.65 : t * 0.35);
       const ca = Math.cos(ang);
       const sa = Math.sin(ang);
-      const flute = flareBase && t < 0.3 ? 1 + 0.14 * Math.sin(ang * 5) * (1 - t / 0.3) : 1;
+      // Organic gnarled root buttresses at the trunk base + subtle bark swell along boughs
+      const rootFlute = flareBase && t < 0.38
+        ? 1 + (0.18 * Math.sin(twistAng * 5.0) + 0.08 * Math.cos(twistAng * 9.0 + 1.2)) * Math.pow(1 - t / 0.38, 1.2)
+        : 1 + 0.045 * Math.sin(twistAng * 3.0 + t * 5.0);
       const nx = right[0] * ca + binorm[0] * sa;
       const ny = right[1] * ca + binorm[1] * sa;
       const nz = right[2] * ca + binorm[2] * sa;
 
-      pos.push(center[0] + nx * radius * flute, center[1] + ny * radius * flute, center[2] + nz * radius * flute);
+      pos.push(center[0] + nx * radius * rootFlute, center[1] + ny * radius * rootFlute, center[2] + nz * radius * rootFlute);
       norm.push(nx, ny, nz);
-      const barkTone = 0.85 + 0.15 * Math.sin(ang * 3 + t * 8);
-      // Warm deep cherry-plum bark (a = 0 marks bark in shader)
+      const barkTone = 0.82 + 0.18 * Math.sin(twistAng * 4.0 + t * 9.0);
       col.push(0.24 * barkTone, 0.14 * barkTone, 0.17 * barkTone, 0.0);
     }
   }
@@ -390,17 +392,20 @@ export function createCherryBlossomTreeData() {
   const trunkP3 = [-0.06, 1.68, 0.02];
   appendCurvedBranch(pos, norm, col, idx, trunkP0, trunkP1, trunkP2, trunkP3, 0.31, 0.20, 14, 12, true);
 
-  // Subtle exposed surface roots anchoring into the grassy knoll
-  for (let r = 0; r < 5; r++) {
-    const ang = (r / 5) * Math.PI * 2 + 0.3;
+  // Gnarled exposed surface roots anchoring organically into the grassy knoll
+  for (let r = 0; r < 7; r++) {
+    const ang = (r / 7) * Math.PI * 2 + 0.25 + (rand() - 0.5) * 0.22;
     const ca = Math.cos(ang), sa = Math.sin(ang);
+    const swayA = ang + (r % 2 === 0 ? 0.28 : -0.24);
+    const c2 = Math.cos(swayA), s2 = Math.sin(swayA);
+    const reach = 0.78 + rand() * 0.34;
     appendCurvedBranch(
       pos, norm, col, idx,
-      [ca * 0.14, 0.24, sa * 0.14],
-      [ca * 0.36, 0.08, sa * 0.36],
-      [ca * 0.62, -0.06, sa * 0.62],
-      [ca * 0.85, -0.22, sa * 0.85],
-      0.13, 0.035, 6, 7, false
+      [ca * 0.14, 0.28, sa * 0.14],
+      [ca * 0.38, 0.10, sa * 0.38],
+      [c2 * (reach * 0.72), -0.04, s2 * (reach * 0.72)],
+      [c2 * reach, -0.24, s2 * reach],
+      0.135, 0.028, 7, 7, false
     );
   }
 
@@ -501,20 +506,35 @@ export function createCherryBlossomTreeData() {
       blossomAnchors.push({ pos: sp2, radius: 0.65 + rand() * 0.22 });
       blossomAnchors.push({ pos: sp3, radius: 0.72 + rand() * 0.25 });
 
-      // Fine tertiary twigs
+      // Fine tertiary twigs + delicate lightweight 4th-level silhouette tips
       for (let tw = 0; tw < 2; tw++) {
-        const twT = 0.55 + tw * 0.35;
+        const twT = 0.50 + tw * 0.38;
         const tp0 = evalCubicBezier(sp0, sp1, sp2, sp3, twT);
         const twAng = spreadAng + (tw === 0 ? 0.65 : -0.65) + (rand() - 0.5) * 0.3;
-        const twLen = 0.42 + rand() * 0.35;
+        const twLen = 0.45 + rand() * 0.36;
         const tp3 = [
           tp0[0] + Math.cos(twAng) * twLen,
-          tp0[1] + 0.15 + rand() * 0.35,
+          tp0[1] + 0.16 + rand() * 0.36,
           tp0[2] + Math.sin(twAng) * twLen,
         ];
-        const tp1 = [(tp0[0] + tp3[0]) * 0.5, tp0[1] + 0.18, (tp0[2] + tp3[2]) * 0.5];
-        appendCurvedBranch(pos, norm, col, idx, tp0, tp1, tp1, tp3, 0.025, 0.009, 4, 5, false);
+        const tp1 = [(tp0[0] + tp3[0]) * 0.5, tp0[1] + 0.20, (tp0[2] + tp3[2]) * 0.5];
+        appendCurvedBranch(pos, norm, col, idx, tp0, tp1, tp1, tp3, 0.026, 0.010, 4, 5, false);
         blossomAnchors.push({ pos: tp3, radius: 0.55 + rand() * 0.25 });
+
+        // Lightweight 4th-level fine twigs (only 3 rings x 4 sides = ~24 tris each, gorgeous in Winter & close-up!)
+        for (let ft = 0; ft < 2; ft++) {
+          const ftT = 0.55 + ft * 0.35;
+          const fp0 = evalCubicBezier(tp0, tp1, tp1, tp3, ftT);
+          const ftAng = twAng + (ft === 0 ? 0.72 : -0.68) + (rand() - 0.5) * 0.35;
+          const ftLen = 0.24 + rand() * 0.22;
+          const fp3 = [
+            fp0[0] + Math.cos(ftAng) * ftLen,
+            fp0[1] + 0.08 + rand() * 0.22,
+            fp0[2] + Math.sin(ftAng) * ftLen,
+          ];
+          const fp1 = [(fp0[0] + fp3[0]) * 0.5, fp0[1] + 0.10, (fp0[2] + fp3[2]) * 0.5];
+          appendCurvedBranch(pos, norm, col, idx, fp0, fp1, fp1, fp3, 0.011, 0.004, 3, 4, false);
+        }
       }
     }
   }

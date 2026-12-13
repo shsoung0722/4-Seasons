@@ -181,12 +181,14 @@ body {
   align-items: flex-end;
   gap: 10px;
   z-index: 10;
+  pointer-events: none;
 }
 
 .hud-bar {
   display: flex;
   align-items: center;
   gap: 8px;
+  pointer-events: auto;
 }
 
 .fab-pill {
@@ -249,6 +251,7 @@ input[type="range"]:focus-visible {
   transform-origin: bottom right;
   opacity: 1;
   transform: scale(1) translateY(0);
+  pointer-events: auto;
   transition: opacity 180ms var(--ease-out), transform 200ms var(--ease-out), background-color 240ms ease, border-color 240ms ease, color 240ms ease;
 }
 
