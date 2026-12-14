@@ -38,7 +38,7 @@ import {
   PARTICLE_LIGHTMAP_FRAG,
   BLOOM_VERT,
   makeBloomFrag,
-} from './shaders.js?v=9';
+} from './shaders.js?v=10';
 import {
   TERRAIN_SCALE,
   TERRAIN_OFFSET_Y,
@@ -64,7 +64,7 @@ import {
   generateGlowTextureData,
   createParticleRenderData,
   createParticleLightMapData,
-} from './proceduralAssets.js?v=9';
+} from './proceduralAssets.js?v=10';
 
 export const SEASON_NAMES = ['spring', 'summer', 'autumn', 'winter'];
 
@@ -73,13 +73,13 @@ const SEASON_PALETTES = {
     [1.00, 0.56, 0.76], // Spring: sakura pink
     [0.36, 0.88, 0.44], // Summer: vibrant emerald
     [1.00, 0.46, 0.16], // Autumn: warm maple ember
-    [0.64, 0.84, 1.00], // Winter: icy silver-blue
+    [0.64, 0.84, 1.00], // Winter: crisp snow-blue (shifts to warm gold as Christmas lights glow)
   ],
   lamp: [
     [1.00, 0.78, 0.88], // Spring: rosy pink
     [0.76, 1.00, 0.62], // Summer: firefly chartreuse
     [1.00, 0.74, 0.44], // Autumn: golden lantern
-    [0.80, 0.92, 1.00], // Winter: frosty blue-white
+    [1.00, 0.82, 0.52], // Winter: warm Christmas lantern gold
   ],
   p0: [
     [1.00, 0.42, 0.68],
@@ -477,8 +477,8 @@ export class ParticleSceneEngine {
       { loc: 2, size: 4, data: snowman.partMeta },
     ], snowman.indices);
 
-    // Classic Winter Christmas Tree Ornaments + Sculpted 3D Golden Star Topper
-    const xmasDecor = createChristmasDecorData();
+    // Classic Winter Christmas Tree Ornaments + Star Topper + 10 Wrapped 3D Gift Boxes
+    const xmasDecor = createChristmasDecorData(this.terrainHeights, this.terrainMapSize, this.treeBaseY);
     this.christmasDecorMesh = this._createVAO([
       { loc: 0, size: 3, data: xmasDecor.positions },
       { loc: 1, size: 3, data: xmasDecor.normals },
@@ -486,8 +486,8 @@ export class ParticleSceneEngine {
       { loc: 3, size: 1, data: xmasDecor.matIds },
     ], xmasDecor.indices);
 
-    // 240 Warm Twinkling Spiral Fairy Lights
-    const xmasLights = createChristmasLightsData(240);
+    // 660 Dense Warm Twinkling Candlelight Fairy Lights + Star Halo
+    const xmasLights = createChristmasLightsData(660);
     this.christmasLightsMesh = this._createVAO([
       { loc: 0, size: 2, data: xmasLights.corners },
       { loc: 1, size: 4, data: xmasLights.instPosSize, divisor: 1 },
@@ -679,12 +679,25 @@ export class ParticleSceneEngine {
     this.params.rushTarget = active ? 1 : 0;
   }
 
-  setDayMode(isDay) {
+  setDayMode(isDay, { immediate = false } = {}) {
     this.params.dayMode = Boolean(isDay);
+    if (immediate) {
+      this.dayAmount = this.params.dayMode ? 1.0 : 0.0;
+    }
   }
 
-  setSeason(index, { notify = false } = {}) {
+  setSeason(index, { notify = false, immediate = false } = {}) {
     const clamped = ((index % 4) + 4) % 4;
+    if (immediate) {
+      this.seasonPos = clamped;
+      this.targetSeasonPos = clamped;
+      this.activeSeasonIndex = clamped;
+      this.seasons.fill(0);
+      this.seasons[clamped] = 1.0;
+      if (this.onSeasonProgress) this.onSeasonProgress(clamped);
+      if (notify && this.onSeasonChange) this.onSeasonChange(clamped);
+      return;
+    }
     const curMod = ((this.targetSeasonPos % 4) + 4) % 4;
     let diff = clamped - curMod;
     if (diff > 2) diff -= 4;
@@ -1219,33 +1232,33 @@ export class ParticleSceneEngine {
       gl.drawElements(gl.TRIANGLES, this.christmasDecorMesh.count, this.christmasDecorMesh.indexType, 0);
     }
 
-    // 3e. Camera-Facing Radial Volumetric Crown Halo (warm holiday golden glow in Winter night!)
+    // 3e. Camera-Facing Radial Volumetric Crown Halo (warm cozy golden candlelight aura in Winter night!)
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
 
     const xmasGlowAmt = Math.max(0, Math.min(1, (this.seasons[3] - 0.55) / 0.35));
-    const haloSeasonFactor = 1.0 - this.seasons[3] * (0.72 - 0.52 * xmasGlowAmt) - this.seasons[1] * 0.35;
+    const haloSeasonFactor = 1.0 - this.seasons[3] * (0.72 - 1.32 * xmasGlowAmt) - this.seasons[1] * 0.35;
     const haloR = lightCol[0] * (1 - xmasGlowAmt) + 1.00 * xmasGlowAmt;
-    const haloG = lightCol[1] * (1 - xmasGlowAmt) + 0.76 * xmasGlowAmt;
-    const haloB = lightCol[2] * (1 - xmasGlowAmt) + 0.34 * xmasGlowAmt;
+    const haloG = lightCol[1] * (1 - xmasGlowAmt) + 0.68 * xmasGlowAmt;
+    const haloB = lightCol[2] * (1 - xmasGlowAmt) + 0.22 * xmasGlowAmt;
 
     const glow = this.progs.glow;
     gl.useProgram(glow.program);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.texGlow); gl.uniform1i(glow.uniforms._Texture, 0);
     gl.uniformMatrix4fv(glow.uniforms._ViewProjection, false, this.vpHistory[0]);
     gl.uniformMatrix4fv(glow.uniforms._World, false, this.glowWorld);
-    gl.uniform1f(glow.uniforms._AspectRatio, 1.35);
-    gl.uniform1f(glow.uniforms._Scale, 5.6);
-    gl.uniform1f(glow.uniforms._Opacity, 0.055 * haloSeasonFactor * (1.0 - this.dayAmount * 0.78));
-    gl.uniform1f(glow.uniforms._Additive, 0.28 * (1.0 - this.dayAmount * 0.6));
+    gl.uniform1f(glow.uniforms._AspectRatio, 1.25);
+    gl.uniform1f(glow.uniforms._Scale, 5.6 + 0.8 * xmasGlowAmt);
+    gl.uniform1f(glow.uniforms._Opacity, 0.055 * haloSeasonFactor * (1.0 - this.dayAmount * 0.82));
+    gl.uniform1f(glow.uniforms._Additive, (0.28 + 0.22 * xmasGlowAmt) * (1.0 - this.dayAmount * 0.65));
     gl.uniform1f(glow.uniforms._RayDistance, 0.42);
     gl.uniform3f(glow.uniforms._Tint, haloR, haloG, haloB);
     gl.bindVertexArray(this.glowMesh.vao);
     gl.drawElements(gl.TRIANGLES, this.glowMesh.count, this.glowMesh.indexType, 0);
 
-    // 3e-2. Winter Christmas Tree 240 Warm Twinkling Spiral Fairy Lights (55% -> 86% Winter)
+    // 3e-2. Winter Christmas Tree 660 Warm Twinkling Candlelight Fairy Lights (55% -> 86% Winter)
     if (this.seasons[3] > 0.53) {
       const cl = this.progs.christmasLights;
       gl.useProgram(cl.program);

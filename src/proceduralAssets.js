@@ -378,21 +378,24 @@ function appendBlossomPuff(pos, norm, col, idx, cx, cy, cz, rx, ry, rz, baseColo
   }
 }
 
-// Shared conical fir profile so Winter pine needles, ornaments, and fairy lights align seamlessly
+// Tall, slender, regal, organically feathery Christmas Fir silhouette (width:height ≈ 0.56, y=0.46 -> spire y=5.36)
 export function christmasConeRadius(y, theta = 0) {
-  const hFrac = Math.max(0, Math.min(1, (y - 0.68) / 4.0));
-  const baseR = (1.0 - hFrac) * 2.15 + 0.08;
-  const tierRipple = 1.0 + 0.11 * Math.sin(hFrac * 7.0 * Math.PI * 2);
-  const boughLobe = 1.0 + 0.06 * Math.cos(theta * 6.0 + Math.floor(hFrac * 7.0) * 1.1);
+  const hFrac = Math.max(0, Math.min(1, (y - 0.46) / 4.90));
+  const baseR = Math.pow(1.0 - hFrac, 1.05) * 1.44 + 0.048;
+  // Irregular multi-frequency feathery evergreen bough tiers (never a smooth plain cone!)
+  const tierRipple = 1.0 + 0.16 * Math.sin(hFrac * 10.5 * Math.PI * 2);
+  const boughLobe = 1.0
+    + 0.09 * Math.cos(theta * 7.0 + Math.floor(hFrac * 10.5) * 1.35)
+    + 0.05 * Math.sin(theta * 11.0 - hFrac * 16.0);
   return baseR * tierRipple * boughLobe;
 }
 
 export function createCherryBlossomTreeData() {
-  // Build identical-topology tree geometry for each of the 4 iconic seasonal silhouettes:
-  // 0 = Spring (wide-spreading Sakura umbrella)
-  // 1 = Summer (tall grand lush Zelkova dome)
-  // 2 = Autumn (gracefully tiered horizontal Japanese Maple)
-  // 3 = Winter (tall pointed conical Christmas Fir)
+  // Build identical-topology tree geometry for each of the 4 iconic, unmistakably distinct seasonal silhouettes:
+  // 0 = Spring (wide-spreading asymmetric Sakura umbrella cloud)
+  // 1 = Summer (tall grand lush rounded Zelkova dome)
+  // 2 = Autumn (dramatic S-curved trunk with separated floating horizontal Japanese Maple tiers)
+  // 3 = Winter (slender tall regal conical Christmas Fir spire)
   const buildSeasonSkeleton = (seasonIdx) => {
     const rand = createRNG(20260412);
     const pos = [];
@@ -417,25 +420,25 @@ export function createCherryBlossomTreeData() {
       trunkP3 = [-0.02, 2.08, 0.01];
       trunkR0 = 0.35; trunkR1 = 0.23;
     } else if (seasonIdx === 2) {
-      // Autumn: sinuous sculptural Japanese maple trunk
+      // Autumn: dramatic sinuous S-curved Japanese Maple bonsai trunk rising taller through tiered shelves
       trunkP0 = [0.0, -0.18, 0.0];
-      trunkP1 = [-0.12, 0.48, 0.06];
-      trunkP2 = [0.14, 1.06, -0.08];
-      trunkP3 = [0.05, 1.62, 0.02];
-      trunkR0 = 0.27; trunkR1 = 0.16;
+      trunkP1 = [-0.42, 0.72, 0.14];
+      trunkP2 = [0.46, 1.68, -0.14];
+      trunkP3 = [0.16, 2.75, 0.04];
+      trunkR0 = 0.26; trunkR1 = 0.12;
     } else {
-      // Winter: tall straight central Christmas fir spire trunk
+      // Winter: tall slender straight Christmas fir central spire trunk
       trunkP0 = [0.0, -0.18, 0.0];
-      trunkP1 = [0.0, 1.25, 0.0];
-      trunkP2 = [0.0, 3.05, 0.0];
-      trunkP3 = [0.0, 4.65, 0.0];
-      trunkR0 = 0.27; trunkR1 = 0.032;
+      trunkP1 = [0.0, 1.55, 0.0];
+      trunkP2 = [0.0, 3.55, 0.0];
+      trunkP3 = [0.0, 5.28, 0.0];
+      trunkR0 = 0.22; trunkR1 = 0.024;
     }
 
     appendCurvedBranch(pos, norm, col, idx, trunkP0, trunkP1, trunkP2, trunkP3, trunkR0, trunkR1, 14, 12, true);
 
-    // Gnarled exposed surface roots (subtly tucked in Winter under snow skirt, grander in Summer)
-    const rootReachScale = seasonIdx === 1 ? 1.15 : seasonIdx === 3 ? 0.72 : 1.0;
+    // Gnarled exposed surface roots (tucked subtly under winter tree skirt & gifts)
+    const rootReachScale = seasonIdx === 1 ? 1.15 : seasonIdx === 3 ? 0.58 : 1.0;
     for (let r = 0; r < 7; r++) {
       const ang = (r / 7) * Math.PI * 2 + 0.25 + (rand() - 0.5) * 0.22;
       const ca = Math.cos(ang), sa = Math.sin(ang);
@@ -476,25 +479,32 @@ export function createCherryBlossomTreeData() {
         { startT: 0.80, p1: [ 0.42, 2.42, -0.34], p2: [ 1.08, 3.12, -0.92], p3: [ 1.65, 3.42, -1.35], r0: 0.115, r1: 0.036, subCount: 2 },
         { startT: 0.86, p1: [ 0.44, 2.65,  0.48], p2: [ 1.05, 3.55,  1.15], p3: [ 1.62, 3.95,  1.65], r0: 0.13,  r1: 0.040, subCount: 3 },
       ],
-      // Season 2: Autumn Japanese Maple (sculptural staggered horizontal layered pads)
+      // Season 2: Autumn Japanese Maple — 4 widely separated asymmetric floating bonsai tiers with sculptural S-trunk visibility!
       [
-        { startT: 0.68, p1: [ 0.65, 1.58,  0.12], p2: [ 1.68, 1.78,  0.22], p3: [ 2.68, 1.72,  0.28], r0: 0.135, r1: 0.038, subCount: 4 },
-        { startT: 0.84, p1: [-0.62, 2.02, -0.10], p2: [-1.62, 2.45, -0.18], p3: [-2.62, 2.40, -0.22], r0: 0.13,  r1: 0.036, subCount: 4 },
-        { startT: 0.98, p1: [ 0.18, 2.38, -0.14], p2: [ 0.62, 3.15, -0.28], p3: [ 1.18, 3.52, -0.24], r0: 0.125, r1: 0.034, subCount: 4 },
-        { startT: 0.78, p1: [-0.20, 1.85, -0.58], p2: [-0.52, 2.15, -1.38], p3: [-0.95, 2.12, -2.02], r0: 0.11,  r1: 0.032, subCount: 3 },
-        { startT: 0.94, p1: [-0.32, 2.32,  0.42], p2: [-0.92, 2.98,  0.92], p3: [-1.45, 3.22,  1.35], r0: 0.115, r1: 0.034, subCount: 3 },
-        { startT: 0.56, p1: [ 0.36, 1.28, -0.32], p2: [ 1.05, 1.42, -0.88], p3: [ 1.72, 1.38, -1.24], r0: 0.09,  r1: 0.026, subCount: 2 },
-        { startT: 0.88, p1: [ 0.48, 2.18,  0.52], p2: [ 1.24, 2.68,  1.14], p3: [ 1.92, 2.62,  1.52], r0: 0.105, r1: 0.030, subCount: 3 },
+        // Tier 2 (Mid-left floating shelf, y ≈ 2.68)
+        { startT: 0.68, p1: [ 0.85, 2.42,  0.08], p2: [ 1.85, 2.72,  0.14], p3: [ 2.72, 2.66,  0.18], r0: 0.115, r1: 0.032, subCount: 4 },
+        // Tier 1 (Dramatic LOW weeping right cascade shelf, y ≈ 1.48)
+        { startT: 0.44, p1: [-0.88, 1.38, -0.14], p2: [-1.85, 1.56, -0.22], p3: [-2.78, 1.46, -0.24], r0: 0.12,  r1: 0.034, subCount: 4 },
+        // Tier 4 (High refined asymmetric spire crown pad, y ≈ 4.35)
+        { startT: 0.99, p1: [ 0.05, 3.48, -0.06], p2: [ 0.38, 4.05, -0.12], p3: [ 0.72, 4.36, -0.08], r0: 0.095, r1: 0.026, subCount: 4 },
+        // Tier 1b (Front-right lower accent pad, y ≈ 1.58)
+        { startT: 0.50, p1: [-0.32, 1.48, -0.58], p2: [-0.72, 1.62, -1.25], p3: [-1.18, 1.56, -1.78], r0: 0.095, r1: 0.028, subCount: 3 },
+        // Tier 3 (Upper-right floating cloud tier, y ≈ 3.55)
+        { startT: 0.92, p1: [-0.45, 3.12,  0.34], p2: [-1.12, 3.56,  0.72], p3: [-1.72, 3.52,  0.96], r0: 0.10,  r1: 0.028, subCount: 3 },
+        // Tier 2b (Mid-left-front companion shelf, y ≈ 2.62)
+        { startT: 0.74, p1: [ 0.52, 2.48, -0.36], p2: [ 1.18, 2.66, -0.88], p3: [ 1.75, 2.60, -1.26], r0: 0.085, r1: 0.024, subCount: 2 },
+        // Tier 3b (Upper-rear floating shelf, y ≈ 3.48)
+        { startT: 0.88, p1: [ 0.42, 3.18,  0.48], p2: [ 0.96, 3.52,  1.04], p3: [ 1.48, 3.48,  1.42], r0: 0.09,  r1: 0.026, subCount: 3 },
       ],
-      // Season 3: Winter Conical Christmas Fir (7 spiraled descending evergreen bough tiers tucked cleanly inside pine skirt)
+      // Season 3: Winter Slender Regal Christmas Fir (all boughs tucked cleanly inside the narrow tall fir silhouette)
       [
-        { startT: 0.24, p1: [ 0.52, 1.02,  0.14], p2: [ 1.12, 0.84,  0.26], p3: [ 1.62, 0.78,  0.34], r0: 0.105, r1: 0.024, subCount: 4 },
-        { startT: 0.28, p1: [-0.50, 1.18, -0.18], p2: [-1.06, 1.00, -0.32], p3: [-1.52, 0.94, -0.40], r0: 0.102, r1: 0.024, subCount: 4 },
-        { startT: 0.76, p1: [ 0.15, 3.55, -0.11], p2: [ 0.34, 3.45, -0.22], p3: [ 0.50, 3.42, -0.28], r0: 0.068, r1: 0.016, subCount: 4 },
-        { startT: 0.38, p1: [-0.15, 1.68, -0.46], p2: [-0.34, 1.50, -0.94], p3: [-0.52, 1.44, -1.30], r0: 0.092, r1: 0.022, subCount: 3 },
-        { startT: 0.56, p1: [-0.21, 2.55,  0.34], p2: [-0.45, 2.40,  0.68], p3: [-0.66, 2.35,  0.92], r0: 0.082, r1: 0.020, subCount: 3 },
-        { startT: 0.46, p1: [ 0.34, 2.08, -0.28], p2: [ 0.74, 1.92, -0.62], p3: [ 1.06, 1.86, -0.84], r0: 0.085, r1: 0.020, subCount: 2 },
-        { startT: 0.64, p1: [ 0.27, 2.95,  0.30], p2: [ 0.54, 2.83,  0.58], p3: [ 0.76, 2.78,  0.76], r0: 0.075, r1: 0.018, subCount: 3 },
+        { startT: 0.16, p1: [ 0.42, 0.78,  0.10], p2: [ 0.86, 0.62,  0.18], p3: [ 1.18, 0.56,  0.24], r0: 0.088, r1: 0.020, subCount: 4 },
+        { startT: 0.22, p1: [-0.40, 1.06, -0.12], p2: [-0.82, 0.90, -0.22], p3: [-1.12, 0.84, -0.28], r0: 0.085, r1: 0.020, subCount: 4 },
+        { startT: 0.76, p1: [ 0.12, 3.82, -0.08], p2: [ 0.24, 3.74, -0.16], p3: [ 0.36, 3.70, -0.20], r0: 0.055, r1: 0.014, subCount: 4 },
+        { startT: 0.34, p1: [-0.14, 1.65, -0.36], p2: [-0.28, 1.50, -0.72], p3: [-0.40, 1.44, -0.98], r0: 0.078, r1: 0.018, subCount: 3 },
+        { startT: 0.56, p1: [-0.18, 2.75,  0.26], p2: [-0.36, 2.62,  0.52], p3: [-0.52, 2.58,  0.70], r0: 0.068, r1: 0.016, subCount: 3 },
+        { startT: 0.45, p1: [ 0.26, 2.22, -0.22], p2: [ 0.54, 2.08, -0.46], p3: [ 0.76, 2.02, -0.62], r0: 0.072, r1: 0.017, subCount: 2 },
+        { startT: 0.66, p1: [ 0.20, 3.28,  0.22], p2: [ 0.40, 3.18,  0.42], p3: [ 0.56, 3.14,  0.56], r0: 0.062, r1: 0.015, subCount: 3 },
       ],
     ];
 
@@ -504,7 +514,7 @@ export function createCherryBlossomTreeData() {
       const p0 = evalCubicBezier(trunkP0, trunkP1, trunkP2, trunkP3, b.startT);
       appendCurvedBranch(pos, norm, col, idx, p0, b.p1, b.p2, b.p3, b.r0, b.r1, 10, 9, false);
 
-      blossomAnchors.push({ pos: b.p3, radius: seasonIdx === 1 ? 0.92 : seasonIdx === 2 ? 0.76 : 0.78 });
+      blossomAnchors.push({ pos: b.p3, radius: seasonIdx === 1 ? 0.92 : seasonIdx === 2 ? 0.62 : 0.78 });
 
       for (let s = 0; s < b.subCount; s++) {
         const st = 0.42 + (s / b.subCount) * 0.52;
@@ -520,14 +530,14 @@ export function createCherryBlossomTreeData() {
           len = (0.78 + rLen * 0.66);
           lift = (0.48 + rLift * 0.62);
         } else if (seasonIdx === 2) {
-          // Autumn Maple: wide flat horizontal fan shelves
-          len = (0.78 + rLen * 0.62);
-          lift = (0.06 + rLift * 0.24);
+          // Autumn Maple: crisp flat horizontal fan pads keeping clear vertical air gaps between tiers!
+          len = (0.64 + rLen * 0.48);
+          lift = (-0.02 + rLift * 0.12);
         } else if (seasonIdx === 3) {
-          // Winter Fir: compact downward-sloping lateral pine boughs staying neatly inside cone
-          const coneScale = Math.max(0.28, 1.0 - (sp0[1] - 0.65) / 4.2);
-          len = (0.42 + rLen * 0.36) * coneScale;
-          lift = (-0.12 + rLift * 0.14);
+          // Winter Fir: compact downward-sloping lateral pine boughs staying cleanly inside slender spire
+          const coneScale = Math.max(0.22, 0.85 * (1.0 - (sp0[1] - 0.42) / 4.70));
+          len = (0.34 + rLen * 0.28) * coneScale;
+          lift = (-0.10 + rLift * 0.10);
         } else {
           // Spring Sakura
           len = (0.75 + rLen * 0.65);
@@ -543,8 +553,8 @@ export function createCherryBlossomTreeData() {
 
         const rA1 = rand();
         const rA2 = rand();
-        blossomAnchors.push({ pos: sp2, radius: (seasonIdx === 1 ? 0.74 : 0.65) + rA1 * 0.22 });
-        blossomAnchors.push({ pos: sp3, radius: (seasonIdx === 1 ? 0.80 : 0.72) + rA2 * 0.25 });
+        blossomAnchors.push({ pos: sp2, radius: (seasonIdx === 1 ? 0.74 : seasonIdx === 2 ? 0.52 : 0.65) + rA1 * 0.18 });
+        blossomAnchors.push({ pos: sp3, radius: (seasonIdx === 1 ? 0.80 : seasonIdx === 2 ? 0.58 : 0.72) + rA2 * 0.20 });
 
         for (let tw = 0; tw < 2; tw++) {
           const twT = 0.50 + tw * 0.38;
@@ -552,12 +562,14 @@ export function createCherryBlossomTreeData() {
           const twAng = spreadAng + (tw === 0 ? 0.65 : -0.65) + (rand() - 0.5) * 0.3;
           const rTwLen = rand();
           const rTwLift = rand();
-          const twScale = seasonIdx === 3 ? Math.max(0.25, 0.65 * (1.0 - (tp0[1] - 0.65) / 4.2)) : 1.0;
+          const twScale = seasonIdx === 3
+            ? Math.max(0.20, 0.52 * (1.0 - (tp0[1] - 0.42) / 4.70))
+            : seasonIdx === 2 ? 0.82 : 1.0;
           const twLen = (0.45 + rTwLen * 0.36) * twScale;
           const twLift = seasonIdx === 2
-            ? 0.04 + rTwLift * 0.14
+            ? -0.01 + rTwLift * 0.08
             : seasonIdx === 3
-              ? -0.04 + rTwLift * 0.10
+              ? -0.04 + rTwLift * 0.08
               : (seasonIdx === 1 ? 0.26 : 0.16) + rTwLift * 0.36;
           const tp3 = [
             tp0[0] + Math.cos(twAng) * twLen,
@@ -566,7 +578,7 @@ export function createCherryBlossomTreeData() {
           ];
           const tp1 = [(tp0[0] + tp3[0]) * 0.5, tp0[1] + twLift * 0.65, (tp0[2] + tp3[2]) * 0.5];
           appendCurvedBranch(pos, norm, col, idx, tp0, tp1, tp1, tp3, 0.026, 0.010, 4, 5, false);
-          blossomAnchors.push({ pos: tp3, radius: (seasonIdx === 1 ? 0.64 : 0.55) + rand() * 0.25 });
+          blossomAnchors.push({ pos: tp3, radius: (seasonIdx === 1 ? 0.64 : seasonIdx === 2 ? 0.46 : 0.55) + rand() * 0.18 });
 
           for (let ft = 0; ft < 2; ft++) {
             const ftT = 0.55 + ft * 0.35;
@@ -576,9 +588,9 @@ export function createCherryBlossomTreeData() {
             const rFtLift = rand();
             const ftLen = (0.24 + rFtLen * 0.22) * twScale;
             const ftLift = seasonIdx === 2
-              ? 0.02 + rFtLift * 0.08
+              ? 0.01 + rFtLift * 0.05
               : seasonIdx === 3
-                ? -0.02 + rFtLift * 0.06
+                ? -0.02 + rFtLift * 0.05
                 : 0.08 + rFtLift * 0.22;
             const fp3 = [
               fp0[0] + Math.cos(ftAng) * ftLen,
@@ -608,18 +620,18 @@ export function createCherryBlossomTreeData() {
         [-2.52, 3.55, -0.18, 0.86], [ 0.22, 4.18, -1.35, 0.90], [-0.38, 4.28,  1.25, 0.92],
         [ 1.48, 3.32, -1.18, 0.82], [-1.52, 3.42, -1.12, 0.82],
       ],
-      // Autumn Japanese Maple sculptural multi-tier pads
+      // Autumn Japanese Maple — reinforces ONLY the 4 distinct floating horizontal shelves so air gaps stay crisp!
       [
-        [ 0.20, 3.72, -0.10, 0.82], [ 1.15, 3.42,  0.18, 0.78], [-1.18, 3.30,  0.35, 0.80],
-        [ 2.15, 2.42,  0.22, 0.76], [-2.25, 2.52, -0.18, 0.78], [ 2.82, 1.78,  0.28, 0.74],
-        [-2.72, 2.38, -0.25, 0.74], [ 0.28, 2.72, -1.35, 0.76], [-0.62, 3.05,  1.15, 0.78],
-        [ 1.78, 1.45, -1.18, 0.68], [-1.32, 2.08, -1.55, 0.72],
+        [ 0.62, 4.42, -0.08, 0.66], [-0.15, 4.32,  0.15, 0.60], // Tier 4 crown
+        [-1.65, 3.55,  0.82, 0.64], [-1.05, 3.52,  0.45, 0.58], [ 1.38, 3.48,  1.22, 0.62], // Tier 3 upper shelves
+        [ 2.48, 2.68,  0.16, 0.68], [ 1.65, 2.66, -0.95, 0.62], [ 1.52, 2.68,  0.28, 0.60], // Tier 2 mid-left shelf
+        [-2.62, 1.48, -0.22, 0.70], [-1.62, 1.52, -0.95, 0.64], [-1.95, 1.50,  0.25, 0.60], // Tier 1 low-right cascade
       ],
-      // Winter placeholder (Winter sprigs are placed directly along the crisp conical fir surface below!)
+      // Winter placeholder (Winter sprigs placed directly along the slender feathery fir spire below!)
       [
-        [0, 4.5, 0, 0.3], [0, 4.0, 0, 0.45], [0, 3.5, 0, 0.6], [0, 3.0, 0, 0.75],
-        [0, 2.5, 0, 0.9], [0, 2.1, 0, 1.0],  [0, 1.7, 0, 1.1], [0, 1.4, 0, 1.2],
-        [0, 1.1, 0, 1.3], [0, 0.9, 0, 1.35], [0, 0.75, 0, 1.4],
+        [0, 4.9, 0, 0.2], [0, 4.4, 0, 0.35], [0, 3.8, 0, 0.5], [0, 3.2, 0, 0.65],
+        [0, 2.7, 0, 0.8], [0, 2.2, 0, 0.9],  [0, 1.7, 0, 1.0], [0, 1.3, 0, 1.1],
+        [0, 1.0, 0, 1.2], [0, 0.7, 0, 1.25], [0, 0.5, 0, 1.3],
       ],
     ];
     for (const [x, y, z, r] of extraAnchorsBySeason[seasonIdx]) {
@@ -679,29 +691,26 @@ export function createCherryBlossomTreeData() {
       const sz1 = a1.pos[2] + radXY * Math.sin(theta) * shell1 * 1.12;
       const szSize1 = (0.140 + sizeRand * 0.145) * (radialFrac < 0.42 ? 1.10 : 0.96);
 
-      // Season 2: Autumn Maple crisp flattened layered horizontal pads
-      const shell2 = (0.08 + radialFrac * 1.05) * a2.radius;
-      const sx2 = a2.pos[0] + radXY * Math.cos(theta) * shell2 * 1.24;
-      const sy2 = a2.pos[1] + u * shell2 * 0.42;
-      const sz2 = a2.pos[2] + radXY * Math.sin(theta) * shell2 * 1.20;
-      const szSize2 = (0.138 + sizeRand * 0.142) * (radialFrac < 0.42 ? 1.08 : 0.96);
+      // Season 2: Autumn Japanese Maple — ultra-crisp flat floating horizontal tiers (ry * 0.24!)
+      const shell2 = (0.06 + radialFrac * 0.96) * a2.radius;
+      const sx2 = a2.pos[0] + radXY * Math.cos(theta) * shell2 * 1.28;
+      const sy2 = a2.pos[1] + u * shell2 * 0.24;
+      const sz2 = a2.pos[2] + radXY * Math.sin(theta) * shell2 * 1.24;
+      const szSize2 = (0.132 + sizeRand * 0.135) * (radialFrac < 0.42 ? 1.06 : 0.94);
 
-      // Season 3: Winter Conical Christmas Fir!
-      // Match azimuth to Autumn/Spring sprig direction so leaves sweep smoothly into the cone without chaotic crossing!
+      // Season 3: Winter Slender Tall Regal Feathery Christmas Fir (y: 0.46 -> 5.36)
       const srcAngle = Math.atan2(sz2, sx2) + (rotSeed - 0.5) * 0.45;
-      // Distribute heights cleanly across the cone weighted toward wider lower tiers (sqrt distribution = uniform surface density!)
       const hRaw = 1.0 - Math.sqrt(Math.max(0.0004, (i * 0.6180339 + s * 0.381966 + rotSeed) % 1.0));
-      // Blend slightly with source height so upper canopy sprigs glide toward the spire while lower ones form the skirt
-      const srcHFrac = Math.max(0, Math.min(1, (sy2 - 1.2) / 2.8));
-      const coneHFrac = Math.max(0.0, Math.min(0.995, hRaw * 0.72 + srcHFrac * 0.28));
-      const sy3 = 0.68 + coneHFrac * 4.00;
+      const srcHFrac = Math.max(0, Math.min(1, (sy2 - 1.2) / 3.2));
+      const coneHFrac = Math.max(0.0, Math.min(0.996, hRaw * 0.72 + srcHFrac * 0.28));
+      const sy3 = 0.46 + coneHFrac * 4.90;
       const maxConeR = christmasConeRadius(sy3, srcAngle);
-      // Fill dense outer pine shell + inner evergreen volume so cone reads solid & lush from 360°
-      const coneRadial = (0.34 + 0.66 * Math.pow(radialFrac, 0.62)) * maxConeR;
+      // Organic feathery pine depth: lush inner dark core + irregular jutting outer bough tips
+      const boughJut = 0.88 + 0.24 * Math.pow(sizeRand, 1.4);
+      const coneRadial = (0.28 + 0.72 * Math.pow(radialFrac, 0.58)) * maxConeR * boughJut;
       const sx3 = Math.cos(srcAngle) * coneRadial;
       const sz3 = Math.sin(srcAngle) * coneRadial;
-      // Slightly fuller pine bough cards near lower tiers, fine crisp tip needles near the spire
-      const szSize3 = (0.125 + sizeRand * 0.115) * (0.58 + 0.58 * (1.0 - coneHFrac));
+      const szSize3 = (0.114 + sizeRand * 0.100) * (0.56 + 0.54 * (1.0 - coneHFrac));
 
       const heightRatio = Math.max(0, Math.min(1, (sy0 - 1.5) / 2.8));
       const depthShade = 0.35 * radialFrac + 0.45 * heightRatio + 0.35 * shadeRand;
@@ -952,7 +961,7 @@ export function createParticleLightMapData(gridSize = 32) {
 //    and Sculpted 3D Winter Snowman
 // ---------------------------------------------------------------------------
 // Positioned cleanly on screen-right foreground/midground beside the conical Christmas tree skirt
-export const SNOWMAN_POS = [-2.65, -1.68];
+export const SNOWMAN_POS = [-2.42, -1.55];
 export const SNOWMAN_YAW = Math.PI - 0.30;
 
 // Lightweight 3D flower geometry (16 triangles total):
@@ -1535,16 +1544,17 @@ export function createSnowmanData() {
 
 // ---------------------------------------------------------------------------
 // 7. Winter Christmas Tree Classic Decorations:
-//    - 58 Glossy 3D Ornaments (Ruby Crimson, Burnished Gold, Pearlescent Champagne)
+//    - 92 Glossy 3D Ornaments (Ruby Crimson, Burnished Gold, Warm Copper, Champagne Pearl)
 //    - Sculpted 3D Faceted Golden Star Topper
-//    - 240 Warm Twinkling Spiral Fairy Lights
+//    - 10 Wrapped 3D Christmas Gift Boxes (Lids, Crossed Satin Ribbons, 3D Bows)
+//    - 660 Dense Warm Twinkling Inner & Spiral Fairy Lights + Star Halo
 // ---------------------------------------------------------------------------
-export function createChristmasDecorData() {
+export function createChristmasDecorData(terrainHeights = null, terrainMapSize = 512, treeBaseY = 0) {
   const rand = createRNG(12252026);
   const pos = [];
   const norm = [];
   const centerStage = []; // (cx, cy, cz, stageStart)
-  const matColor = [];    // (matId: 0=ruby, 1=gold, 2=champagne, 3=cap-gold, 4=star-gold)
+  const matColor = [];    // 0=ruby, 1=gold, 2=copper, 3=champagne, 4=cap, 5=star, 6..10=gift wraps, 11..12=ribbons
   const idx = [];
 
   const appendBauble = (cx, cy, cz, radius, stageStart, matId) => {
@@ -1590,7 +1600,7 @@ export function createChristmasDecorData() {
         pos.push(cx + ca * capR, y, cz + sa * capR);
         norm.push(ca, 0.2, sa);
         centerStage.push(cx, cy, cz, stageStart);
-        matColor.push(3.0);
+        matColor.push(4.0);
       }
     }
     const cStride = capSegs + 1;
@@ -1603,33 +1613,128 @@ export function createChristmasDecorData() {
     }
   };
 
-  // Spiral 58 classic glossy baubles evenly around the conical pine tree (bottom -> upper tiers)
-  const baubleCount = 58;
+  // Helper to emit a rotated outward-CCW 3D box (supports optional pitch/roll tilt for ribbon bow loops)
+  const appendBox = (
+    pivotX, pivotY, pivotZ,
+    offX, offY, offZ,
+    hx, hy, hz,
+    yaw, pitchX, rollZ,
+    stageStart, matId
+  ) => {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const cp = Math.cos(pitchX), sp = Math.sin(pitchX);
+    const cr = Math.cos(rollZ), sr = Math.sin(rollZ);
+
+    const xformVec = (x, y, z, translate) => {
+      // 1. Roll around Z
+      const rx1 = x * cr - y * sr;
+      const ry1 = x * sr + y * cr;
+      const rz1 = z;
+      // 2. Pitch around X
+      const rx2 = rx1;
+      const ry2 = ry1 * cp - rz1 * sp;
+      const rz2 = ry1 * sp + rz1 * cp;
+      // 3. Local offset before yaw
+      const lx = translate ? rx2 + offX : rx2;
+      const ly = translate ? ry2 + offY : ry2;
+      const lz = translate ? rz2 + offZ : rz2;
+      // 4. Yaw around Y
+      const wx = lx * cy - lz * sy;
+      const wy = ly;
+      const wz = lx * sy + lz * cy;
+      return translate ? [pivotX + wx, pivotY + wy, pivotZ + wz] : [wx, wy, wz];
+    };
+
+    const faces = [
+      // +Y top
+      { n: [0, 1, 0], pts: [[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]] },
+      // -Y bottom
+      { n: [0, -1, 0], pts: [[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz]] },
+      // +Z front
+      { n: [0, 0, 1], pts: [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]] },
+      // -Z back
+      { n: [0, 0, -1], pts: [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]] },
+      // +X right
+      { n: [1, 0, 0], pts: [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]] },
+      // -X left
+      { n: [-1, 0, 0], pts: [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]] },
+    ];
+
+    for (const f of faces) {
+      const wn = xformVec(f.n[0], f.n[1], f.n[2], false);
+      const base = pos.length / 3;
+      for (const pt of f.pts) {
+        const wp = xformVec(pt[0], pt[1], pt[2], true);
+        pos.push(wp[0], wp[1], wp[2]);
+        norm.push(wn[0], wn[1], wn[2]);
+        centerStage.push(pivotX, pivotY, pivotZ, stageStart);
+        matColor.push(matId);
+      }
+      idx.push(base, base + 1, base + 2,  base, base + 2, base + 3);
+    }
+  };
+
+  // Wrapped 3D Christmas gift box: body + overhanging lid + crossed satin ribbons + sculpted 4-loop top bow
+  const appendGiftBox = (lx, groundY, lz, w, h, d, yaw, wrapMatId, ribbonMatId, stageStart) => {
+    const lidH = Math.min(0.085, h * 0.24);
+    const bodyH = h - lidH;
+    const lidOverhang = 0.022;
+    const ribW = Math.max(0.055, Math.min(w, d) * 0.17);
+    const ribThick = 0.012;
+
+    // 1. Main gift body
+    appendBox(lx, groundY, lz, 0, bodyH * 0.5, 0, w * 0.5, bodyH * 0.5, d * 0.5, yaw, 0, 0, stageStart, wrapMatId);
+    // 2. Slightly overhanging lid
+    const lw = w + lidOverhang * 2;
+    const ld = d + lidOverhang * 2;
+    appendBox(lx, groundY, lz, 0, bodyH + lidH * 0.5, 0, lw * 0.5, lidH * 0.5, ld * 0.5, yaw, 0, 0, stageStart, wrapMatId);
+
+    // 3. Crossed vertical satin ribbon bands wrapping around body & lid
+    appendBox(lx, groundY, lz, 0, h * 0.5 + 0.004, 0, ribW * 0.5, h * 0.5 + 0.006, ld * 0.5 + ribThick, yaw, 0, 0, stageStart, ribbonMatId);
+    appendBox(lx, groundY, lz, 0, h * 0.5 + 0.004, 0, lw * 0.5 + ribThick, h * 0.5 + 0.006, ribW * 0.5, yaw, 0, 0, stageStart, ribbonMatId);
+
+    // 4. Sculpted 3D ribbon bow perched atop lid (center knot + 4 angled plush bow petals)
+    const bowY = h + 0.014;
+    const knotR = ribW * 0.44;
+    appendBox(lx, groundY, lz, 0, bowY + knotR * 0.55, 0, knotR, knotR * 0.65, knotR, yaw, 0, 0, stageStart, ribbonMatId);
+
+    const loopLen = Math.min(w, d) * 0.24;
+    const loopH = 0.044;
+    const loopW = ribW * 0.52;
+    const loopOff = loopLen * 0.78;
+    // 4 diagonal/cardinal bow loops fanning cheerfully upward
+    appendBox(lx, groundY, lz,  loopOff, bowY + 0.042, 0, loopLen * 0.62, loopH * 0.5, loopW * 0.5, yaw, 0,  0.42, stageStart, ribbonMatId);
+    appendBox(lx, groundY, lz, -loopOff, bowY + 0.042, 0, loopLen * 0.62, loopH * 0.5, loopW * 0.5, yaw, 0, -0.42, stageStart, ribbonMatId);
+    appendBox(lx, groundY, lz, 0, bowY + 0.042,  loopOff, loopW * 0.5, loopH * 0.5, loopLen * 0.62, yaw, -0.42, 0, stageStart, ribbonMatId);
+    appendBox(lx, groundY, lz, 0, bowY + 0.042, -loopOff, loopW * 0.5, loopH * 0.5, loopLen * 0.62, yaw,  0.42, 0, stageStart, ribbonMatId);
+  };
+
+  // Spiral 92 rich glossy baubles along the tall, slender Christmas fir (y = 0.78 .. 5.12 — tucked cleanly in boughs!)
+  const baubleCount = 92;
   const goldenAng = 2.39996323;
   for (let i = 0; i < baubleCount; i++) {
-    // Weighted toward wider lower tiers so visual density stays balanced top-to-bottom
     const u = i / (baubleCount - 1);
-    const hFrac = 0.08 + (1.0 - Math.sqrt(1.0 - u * 0.92)) * 0.80;
-    const y = 0.68 + hFrac * 4.00;
-    const theta = i * goldenAng + (rand() - 0.5) * 0.28;
-    const r = christmasConeRadius(y, theta) * (1.06 + rand() * 0.04) + 0.09;
+    const hFrac = 0.04 + (1.0 - Math.sqrt(1.0 - u * 0.94)) * 0.88;
+    const y = 0.78 + hFrac * 4.34;
+    const theta = i * goldenAng + (rand() - 0.5) * 0.24;
+    const r = christmasConeRadius(y, theta) * (0.96 + rand() * 0.05) + 0.038;
     const cx = Math.cos(theta) * r;
     const cz = Math.sin(theta) * r;
-    const radius = (0.082 + rand() * 0.026) * (0.78 + 0.34 * (1.0 - hFrac));
-    // Stagger emergence smoothly bottom-to-top across _Seasons.w [0.58 -> 0.86]
+    const radius = (0.070 + rand() * 0.026) * (0.76 + 0.34 * (1.0 - hFrac));
+    // Smooth bottom-to-top emergence across _Seasons.w [0.58 -> 0.88]
     const stageStart = 0.58 + hFrac * 0.20 + rand() * 0.04;
-    // Classic palette distribution: ~44% ruby crimson, ~34% burnished gold, ~22% champagne pearl
-    const matPick = i % 9;
-    const matId = matPick < 4 ? 0.0 : matPick < 7 ? 1.0 : 2.0;
+    // Rich warm Christmas ornament palette: ~38% ruby crimson, ~32% burnished gold, ~18% warm copper-amber, ~12% champagne pearl
+    const matPick = i % 11;
+    const matId = matPick < 4 ? 0.0 : matPick < 8 ? 1.0 : matPick < 10 ? 2.0 : 3.0;
     appendBauble(cx, y, cz, radius, stageStart, matId);
   }
 
-  // Sculpted 3D faceted 5-pointed golden star topper perched at the Christmas tree peak!
-  const starY = 4.92;
+  // Sculpted 3D faceted 5-pointed golden star topper perched proudly at the slender fir peak!
+  const starY = 5.48;
   const starStage = 0.72;
-  const outerR = 0.34;
-  const innerR = 0.135;
-  const halfDepth = 0.095;
+  const outerR = 0.38;
+  const innerR = 0.155;
+  const halfDepth = 0.105;
   const starPts = [];
   for (let i = 0; i < 10; i++) {
     const a = Math.PI / 2 + (i * Math.PI) / 5;
@@ -1649,7 +1754,7 @@ export function createChristmasDecorData() {
       pos.push(p[0], p[1], p[2]);
       norm.push(nx, ny, nz);
       centerStage.push(0.0, starY, 0.0, starStage);
-      matColor.push(4.0);
+      matColor.push(5.0);
     }
     idx.push(base, base + 1, base + 2);
   };
@@ -1662,6 +1767,46 @@ export function createChristmasDecorData() {
     addStarTri(backApex, pB, pA);
   }
 
+  // 10 Wrapped 3D Christmas Gift Boxes nestled around the base of the tree (grounded cleanly on rolling snow)
+  const treeScale = 1.06;
+  const treeOffsetY = treeBaseY - 0.04;
+  const sampleLocalGroundY = (lx, lz) => {
+    if (!terrainHeights) return 0.0;
+    const wx = lx * treeScale;
+    const wz = lz * treeScale;
+    const wy = sampleTerrainWorldY(terrainHeights, terrainMapSize, wx, wz);
+    // Tuck 2.5cm into snow so boxes sit solidly with zero floating gap on slopes
+    return (wy - treeOffsetY) / treeScale - 0.025;
+  };
+
+  // Gift layout: front hero cluster (-Z faces default camera), side & rear clusters for full 360° orbit
+  // Avoids snowman at world [-2.42, -1.55] (tree-local [-2.28, -1.46])
+  const gifts = [
+    // Front-left hero stack (large crimson box + stacked gold box)
+    { lx:  0.90, lz: -1.24, yOff: 0.00, w: 0.56, h: 0.44, d: 0.48, yaw:  0.32, wrap:  6.0, rib: 11.0, stage: 0.60 },
+    { lx:  0.87, lz: -1.22, yOff: 0.44, w: 0.32, h: 0.25, d: 0.30, yaw:  0.74, wrap: 10.0, rib: 12.0, stage: 0.68 },
+    // Front-center warm cream box tucked right under the front pine skirt
+    { lx:  0.20, lz: -1.50, yOff: 0.00, w: 0.46, h: 0.34, d: 0.40, yaw: -0.22, wrap:  8.0, rib: 12.0, stage: 0.63 },
+    // Front-right pine-green box bridging toward the snowman
+    { lx: -0.62, lz: -1.38, yOff: 0.00, w: 0.52, h: 0.40, d: 0.46, yaw: -0.44, wrap:  7.0, rib: 11.0, stage: 0.65 },
+    // Front-right sleek crimson box peeking beside the skirt
+    { lx: -1.24, lz: -0.90, yOff: 0.00, w: 0.40, h: 0.26, d: 0.36, yaw:  0.52, wrap:  6.0, rib: 11.0, stage: 0.70 },
+    // Screen-left tall royal-navy box
+    { lx:  1.44, lz: -0.32, yOff: 0.00, w: 0.44, h: 0.48, d: 0.40, yaw:  0.86, wrap:  9.0, rib: 11.0, stage: 0.66 },
+    // Left-rear warm champagne-gold box
+    { lx:  1.00, lz:  1.02, yOff: 0.00, w: 0.52, h: 0.38, d: 0.46, yaw: -0.60, wrap: 10.0, rib: 12.0, stage: 0.71 },
+    // Back-center forest-green box
+    { lx: -0.06, lz:  1.40, yOff: 0.00, w: 0.46, h: 0.36, d: 0.42, yaw:  0.18, wrap:  7.0, rib: 11.0, stage: 0.72 },
+    // Back-right stacked pair (crimson + cream)
+    { lx: -0.98, lz:  0.98, yOff: 0.00, w: 0.50, h: 0.42, d: 0.44, yaw:  0.40, wrap:  6.0, rib: 11.0, stage: 0.69 },
+    { lx: -0.96, lz:  0.96, yOff: 0.42, w: 0.30, h: 0.24, d: 0.28, yaw: -0.24, wrap:  8.0, rib: 12.0, stage: 0.75 },
+  ];
+
+  for (const g of gifts) {
+    const gy = sampleLocalGroundY(g.lx, g.lz) + g.yOff;
+    appendGiftBox(g.lx, gy, g.lz, g.w, g.h, g.d, g.yaw, g.wrap, g.rib, g.stage);
+  }
+
   return {
     positions: new Float32Array(pos),
     normals: new Float32Array(norm),
@@ -1671,31 +1816,32 @@ export function createChristmasDecorData() {
   };
 }
 
-// 240 warm twinkling fairy light bulbs draped in graceful spiral garlands around the Christmas tree
-export function createChristmasLightsData(count = 240) {
+// 660 dense warm twinkling candlelight fairy lights woven through inner boughs & cascading spiral garlands
+export function createChristmasLightsData(count = 660) {
   const rand = createRNG(12240025);
   const instPosSize = new Float32Array(count * 4); // (x, y, z, bulbSize)
   const instMeta = new Float32Array(count * 4);    // (stageStart, phase, colorVariant, heightFrac)
 
-  const turns = 6.2;
+  const outerCount = Math.floor((count - 1) * 0.58);
+  const innerCount = (count - 1) - outerCount;
+  const turns = 10.0;
   let p = 0;
   let m = 0;
-  for (let i = 0; i < count; i++) {
-    const t = i / (count - 1);
-    // Slightly denser toward the broader bottom tiers
-    const hFrac = 0.04 + (1.0 - Math.sqrt(1.0 - t * 0.94)) * 0.91;
-    const baseY = 0.68 + hFrac * 4.00;
-    const theta = t * Math.PI * 2 * turns + (rand() - 0.5) * 0.14;
-    // Gentle garland drape catenary wave between pine boughs
-    const swagDip = Math.sin(theta * 5.0) * 0.065 * (1.0 - hFrac * 0.5);
+
+  // 1. Dense cascading outer spiral fairy-light garlands
+  for (let i = 0; i < outerCount; i++) {
+    const t = i / (outerCount - 1);
+    const hFrac = 0.02 + (1.0 - Math.sqrt(1.0 - t * 0.95)) * 0.96;
+    const baseY = 0.64 + hFrac * 4.62;
+    const theta = t * Math.PI * 2 * turns + (rand() - 0.5) * 0.22;
+    const swagDip = Math.sin(theta * 5.0) * 0.050 * (1.0 - hFrac * 0.5);
     const y = baseY + swagDip;
-    const r = christmasConeRadius(y, theta) * (1.08 + rand() * 0.03) + 0.11;
+    const r = christmasConeRadius(y, theta) * (0.98 + rand() * 0.06) + 0.045;
 
     const x = Math.cos(theta) * r;
     const z = Math.sin(theta) * r;
-    const size = (0.062 + rand() * 0.028) * (0.78 + 0.30 * (1.0 - hFrac));
+    const size = (0.052 + rand() * 0.030) * (0.80 + 0.28 * (1.0 - hFrac));
 
-    // Bottom-to-top magical lighting cascade across _Seasons.w [0.55 -> 0.86]
     const stageStart = 0.55 + hFrac * 0.22 + rand() * 0.04;
     const phase = rand() * Math.PI * 2;
     const colorVariant = rand();
@@ -1711,6 +1857,46 @@ export function createChristmasLightsData(count = 240) {
     instMeta[m++] = hFrac;
   }
 
+  // 2. Lush inner-bough warm golden fairy-light clusters (creates cozy depth shining through deep green pine needles!)
+  const goldenAng = 2.39996323;
+  for (let i = 0; i < innerCount; i++) {
+    const t = i / (innerCount - 1);
+    const hFrac = 0.03 + (1.0 - Math.sqrt(1.0 - t * 0.94)) * 0.93;
+    const y = 0.66 + hFrac * 4.54 + (rand() - 0.5) * 0.14;
+    const theta = i * goldenAng * 1.37 + (rand() - 0.5) * 0.45;
+    const r = christmasConeRadius(y, theta) * (0.68 + rand() * 0.32);
+
+    const x = Math.cos(theta) * r;
+    const z = Math.sin(theta) * r;
+    const size = (0.060 + rand() * 0.034) * (0.82 + 0.26 * (1.0 - hFrac));
+
+    const stageStart = 0.55 + hFrac * 0.21 + rand() * 0.05;
+    const phase = rand() * Math.PI * 2;
+    // Skew inner lights toward rich warm candlelight gold
+    const colorVariant = rand() * 0.72;
+
+    instPosSize[p++] = x;
+    instPosSize[p++] = y;
+    instPosSize[p++] = z;
+    instPosSize[p++] = size;
+
+    instMeta[m++] = stageStart;
+    instMeta[m++] = phase;
+    instMeta[m++] = colorVariant;
+    instMeta[m++] = hFrac;
+  }
+
+  // 3. Radiant warm golden starburst halo centered right on the 3D star topper
+  instPosSize[p++] = 0.0;
+  instPosSize[p++] = 5.48;
+  instPosSize[p++] = 0.0;
+  instPosSize[p++] = 0.44;
+
+  instMeta[m++] = 0.72;
+  instMeta[m++] = 0.0;
+  instMeta[m++] = 0.35;
+  instMeta[m++] = 1.0;
+
   return {
     corners: new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]),
     indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
@@ -1719,5 +1905,6 @@ export function createChristmasLightsData(count = 240) {
     count,
   };
 }
+
 
 

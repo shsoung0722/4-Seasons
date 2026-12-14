@@ -1,4 +1,4 @@
-import { ParticleSceneEngine, SEASON_NAMES } from './engine.js?v=9';
+import { ParticleSceneEngine, SEASON_NAMES } from './engine.js?v=10';
 
 const SEASON_LABELS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 
@@ -92,14 +92,27 @@ if (engine) {
     }
   };
 
-  const applyTimeMode = (isDay) => {
+  const applyTimeMode = (isDay, { immediate = false } = {}) => {
     currentIsDay = Boolean(isDay);
-    engine.setDayMode(currentIsDay);
+    engine.setDayMode(currentIsDay, { immediate });
     document.documentElement.dataset.theme = currentIsDay ? 'day' : 'night';
     btnNight.setAttribute('aria-checked', String(!currentIsDay));
     btnDay.setAttribute('aria-checked', String(currentIsDay));
     panelTitle.textContent = `${SEASON_LABELS[currentSeason]} · ${currentIsDay ? 'Day' : 'Night'}`;
   };
+
+  // Optional direct-link support: ?season=winter&time=night (defaults to Spring · Night)
+  const urlParams = new URLSearchParams(window.location.search);
+  const initSeasonParam = (urlParams.get('season') || '').toLowerCase();
+  const initSeasonIdx = SEASON_NAMES.indexOf(initSeasonParam);
+  if (initSeasonIdx >= 0) {
+    engine.setSeason(initSeasonIdx, { notify: true, immediate: true });
+    syncSeasonUI(initSeasonIdx);
+  }
+  const initTimeParam = (urlParams.get('time') || '').toLowerCase();
+  if (initTimeParam === 'day' || initTimeParam === 'night') {
+    applyTimeMode(initTimeParam === 'day', { immediate: true });
+  }
 
   const selectSeason = (idx) => {
     engine.setSeason(idx, { notify: false });
