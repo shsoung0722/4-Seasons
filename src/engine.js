@@ -660,7 +660,7 @@ export class ParticleSceneEngine {
 
   scrollSeasonBy(deltaSeasons) {
     this.targetSeasonPos += deltaSeasons;
-    this.seasonEaseSpeed = 4.6;
+    this.seasonEaseSpeed = 3.1;
   }
 
   triggerReset() {

@@ -1,4 +1,4 @@
-import { ParticleSceneEngine, SEASON_NAMES } from './engine.js?v=7';
+import { ParticleSceneEngine, SEASON_NAMES } from './engine.js?v=8';
 
 const SEASON_LABELS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 
@@ -200,7 +200,7 @@ if (engine) {
       engine.zoomBy(Math.exp(clamped * 0.0018));
     } else {
       // Smooth mouse wheel flows time continuously across Spring -> Summer -> Autumn -> Winter -> Spring
-      engine.scrollSeasonBy(clamped * 0.00115);
+      engine.scrollSeasonBy(clamped * 0.00056);
     }
     markInteracted();
   }, { passive: false });
