@@ -22,6 +22,10 @@ import {
   FALLEN_LEAF_FRAG,
   SNOWMAN_VERT,
   SNOWMAN_FRAG,
+  CHRISTMAS_DECOR_VERT,
+  CHRISTMAS_DECOR_FRAG,
+  CHRISTMAS_LIGHT_VERT,
+  CHRISTMAS_LIGHT_FRAG,
   TREE_VERT,
   TREE_FRAG,
   BLOSSOM_VERT,
@@ -34,7 +38,7 @@ import {
   PARTICLE_LIGHTMAP_FRAG,
   BLOOM_VERT,
   makeBloomFrag,
-} from './shaders.js?v=7';
+} from './shaders.js?v=9';
 import {
   TERRAIN_SCALE,
   TERRAIN_OFFSET_Y,
@@ -54,11 +58,13 @@ import {
   createFallenLeafGeometryData,
   createFallenLeafInstancesData,
   createSnowmanData,
+  createChristmasDecorData,
+  createChristmasLightsData,
   createGlowQuadData,
   generateGlowTextureData,
   createParticleRenderData,
   createParticleLightMapData,
-} from './proceduralAssets.js?v=7';
+} from './proceduralAssets.js?v=9';
 
 export const SEASON_NAMES = ['spring', 'summer', 'autumn', 'winter'];
 
@@ -326,8 +332,18 @@ export class ParticleSceneEngine {
       flowers: createProgram(gl, FLOWER_VERT, FLOWER_FRAG, { aPos: 0, aUVType: 1, aInstancePos: 2, aInstanceMeta: 3 }),
       fallenLeaves: createProgram(gl, FALLEN_LEAF_VERT, FALLEN_LEAF_FRAG, { aPos: 0, aUV: 1, aInstancePos: 2, aInstanceMeta: 3 }),
       snowman: createProgram(gl, SNOWMAN_VERT, SNOWMAN_FRAG, { aPos: 0, aNormal: 1, aPartMeta: 2 }),
-      tree: createProgram(gl, TREE_VERT, TREE_FRAG, { aPos: 0, aNormal: 1, aColor: 2 }),
-      blossoms: createProgram(gl, BLOSSOM_VERT, BLOSSOM_FRAG, { aCorner: 0, aInstPosSize: 1, aInstColorRot: 2 }),
+      christmasDecor: createProgram(gl, CHRISTMAS_DECOR_VERT, CHRISTMAS_DECOR_FRAG, { aPos: 0, aNormal: 1, aCenterStage: 2, aMatId: 3 }),
+      christmasLights: createProgram(gl, CHRISTMAS_LIGHT_VERT, CHRISTMAS_LIGHT_FRAG, { aCorner: 0, aInstPosSize: 1, aInstMeta: 2 }),
+      tree: createProgram(gl, TREE_VERT, TREE_FRAG, {
+        aPos0: 0, aPos1: 1, aPos2: 2, aPos3: 3,
+        aNorm0: 4, aNorm1: 5, aNorm2: 6, aNorm3: 7,
+        aColor: 8,
+      }),
+      blossoms: createProgram(gl, BLOSSOM_VERT, BLOSSOM_FRAG, {
+        aCorner: 0,
+        aInstPosSize0: 1, aInstPosSize1: 2, aInstPosSize2: 3, aInstPosSize3: 4,
+        aInstColorRot: 5,
+      }),
       glow: createProgram(gl, GLOW_VERT, GLOW_FRAG, { aPos: 0, aUV0: 2 }),
       particles: createProgram(gl, PARTICLE_VERT, PARTICLE_FRAG, { aData: 0 }),
       particleLight: createProgram(gl, PARTICLE_LIGHTMAP_VERT, PARTICLE_LIGHTMAP_FRAG, { aUV: 0 }),
@@ -461,18 +477,47 @@ export class ParticleSceneEngine {
       { loc: 2, size: 4, data: snowman.partMeta },
     ], snowman.indices);
 
+    // Classic Winter Christmas Tree Ornaments + Sculpted 3D Golden Star Topper
+    const xmasDecor = createChristmasDecorData();
+    this.christmasDecorMesh = this._createVAO([
+      { loc: 0, size: 3, data: xmasDecor.positions },
+      { loc: 1, size: 3, data: xmasDecor.normals },
+      { loc: 2, size: 4, data: xmasDecor.centerStage },
+      { loc: 3, size: 1, data: xmasDecor.matIds },
+    ], xmasDecor.indices);
+
+    // 240 Warm Twinkling Spiral Fairy Lights
+    const xmasLights = createChristmasLightsData(240);
+    this.christmasLightsMesh = this._createVAO([
+      { loc: 0, size: 2, data: xmasLights.corners },
+      { loc: 1, size: 4, data: xmasLights.instPosSize, divisor: 1 },
+      { loc: 2, size: 4, data: xmasLights.instMeta, divisor: 1 },
+    ], xmasLights.indices);
+    this.christmasLightsCount = xmasLights.count;
+
+    // 4-Season Continuous Morphing 3D Tree Trunk & Branches
     const tree = createCherryBlossomTreeData();
     this.treeMesh = this._createVAO([
-      { loc: 0, size: 3, data: tree.positions },
-      { loc: 1, size: 3, data: tree.normals },
-      { loc: 2, size: 4, data: tree.colors },
+      { loc: 0, size: 3, data: tree.positions0 },
+      { loc: 1, size: 3, data: tree.positions1 },
+      { loc: 2, size: 3, data: tree.positions2 },
+      { loc: 3, size: 3, data: tree.positions3 },
+      { loc: 4, size: 3, data: tree.normals0 },
+      { loc: 5, size: 3, data: tree.normals1 },
+      { loc: 6, size: 3, data: tree.normals2 },
+      { loc: 7, size: 3, data: tree.normals3 },
+      { loc: 8, size: 4, data: tree.colors },
     ], tree.indices);
 
+    // 4-Season Continuous Morphing Canopy Foliage Sprigs (Sakura / Zelkova / Maple / Christmas Fir)
     const sprigs = tree.blossomSprigs;
     this.blossomMesh = this._createVAO([
       { loc: 0, size: 2, data: sprigs.corners },
-      { loc: 1, size: 4, data: sprigs.instPosSize, divisor: 1 },
-      { loc: 2, size: 4, data: sprigs.instColorRot, divisor: 1 },
+      { loc: 1, size: 4, data: sprigs.instPosSize0, divisor: 1 },
+      { loc: 2, size: 4, data: sprigs.instPosSize1, divisor: 1 },
+      { loc: 3, size: 4, data: sprigs.instPosSize2, divisor: 1 },
+      { loc: 4, size: 4, data: sprigs.instPosSize3, divisor: 1 },
+      { loc: 5, size: 4, data: sprigs.instColorRot, divisor: 1 },
     ], sprigs.indices);
     this.blossomInstanceCount = sprigs.count;
 
@@ -660,7 +705,7 @@ export class ParticleSceneEngine {
 
   scrollSeasonBy(deltaSeasons) {
     this.targetSeasonPos += deltaSeasons;
-    this.seasonEaseSpeed = 3.1;
+    this.seasonEaseSpeed = 2.6;
   }
 
   triggerReset() {
@@ -1095,8 +1140,8 @@ export class ParticleSceneEngine {
       gl.drawElementsInstanced(gl.TRIANGLES, this.fallenLeafMesh.count, this.fallenLeafMesh.indexType, 0, this.fallenLeafCount);
     }
 
-    // 3c-4. Sculpted 3D Winter Snowman (emerges organically once fresh snow blankets the ground)
-    if (this.seasons[3] > 0.30) {
+    // 3c-4. Sculpted 3D Winter Snowman (rises smoothly ONLY after snow has fully blanketed the ground)
+    if (this.seasons[3] > 0.60) {
       gl.enable(gl.CULL_FACE);
       gl.cullFace(gl.BACK);
       const sm = this.progs.snowman;
@@ -1120,7 +1165,7 @@ export class ParticleSceneEngine {
       gl.drawElements(gl.TRIANGLES, this.snowmanMesh.count, this.snowmanMesh.indexType, 0);
     }
 
-    // 3d. Sculpted 3D Tree Trunk & Branches (with Winter Snow Accumulation)
+    // 3d. Sculpted 4-Season Morphing 3D Tree Trunk & Branches
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.BACK);
     const tree = this.progs.tree;
@@ -1138,33 +1183,54 @@ export class ParticleSceneEngine {
     gl.bindVertexArray(this.treeMesh.vao);
     gl.drawElements(gl.TRIANGLES, this.treeMesh.count, this.treeMesh.indexType, 0);
 
-    // 3d-2. 5,800 Instanced Seasonal Foliage Sprigs (Sakura / Green Leaves / Maple / Shed in Winter)
-    if (this.seasons[3] < 0.995) {
-      gl.disable(gl.CULL_FACE);
-      const blos = this.progs.blossoms;
-      gl.useProgram(blos.program);
-      gl.uniformMatrix4fv(blos.uniforms._ViewProjection, false, this.vpHistory[0]);
-      gl.uniformMatrix4fv(blos.uniforms._World, false, this.treeWorld);
-      gl.uniform3f(blos.uniforms._CameraRight, this.viewMat[0], this.viewMat[4], this.viewMat[8]);
-      gl.uniform3f(blos.uniforms._CameraUp, this.viewMat[1], this.viewMat[5], this.viewMat[9]);
-      gl.uniform1f(blos.uniforms._Time, this.time);
-      gl.uniform1f(blos.uniforms._WindStrength, effectiveWind);
-      gl.uniform3fv(blos.uniforms._CameraPosition, this.camPos);
-      gl.uniform3fv(blos.uniforms._LightPosition, this.crownLightPos);
-      gl.uniform1f(blos.uniforms._FogDensity, this.params.fogDensity);
-      this._bindSkyUniforms(blos.uniforms);
+    // 3d-2. 5,800 Instanced 4-Season Morphing Foliage Sprigs (Sakura / Zelkova / Maple / Snow-Dusted Christmas Fir)
+    gl.disable(gl.CULL_FACE);
+    const blos = this.progs.blossoms;
+    gl.useProgram(blos.program);
+    gl.uniformMatrix4fv(blos.uniforms._ViewProjection, false, this.vpHistory[0]);
+    gl.uniformMatrix4fv(blos.uniforms._World, false, this.treeWorld);
+    gl.uniform3f(blos.uniforms._CameraRight, this.viewMat[0], this.viewMat[4], this.viewMat[8]);
+    gl.uniform3f(blos.uniforms._CameraUp, this.viewMat[1], this.viewMat[5], this.viewMat[9]);
+    gl.uniform1f(blos.uniforms._Time, this.time);
+    gl.uniform1f(blos.uniforms._WindStrength, effectiveWind);
+    gl.uniform3fv(blos.uniforms._CameraPosition, this.camPos);
+    gl.uniform3fv(blos.uniforms._LightPosition, this.crownLightPos);
+    gl.uniform1f(blos.uniforms._FogDensity, this.params.fogDensity);
+    this._bindSkyUniforms(blos.uniforms);
 
-      gl.bindVertexArray(this.blossomMesh.vao);
-      gl.drawElementsInstanced(gl.TRIANGLES, this.blossomMesh.count, this.blossomMesh.indexType, 0, this.blossomInstanceCount);
+    gl.bindVertexArray(this.blossomMesh.vao);
+    gl.drawElementsInstanced(gl.TRIANGLES, this.blossomMesh.count, this.blossomMesh.indexType, 0, this.blossomInstanceCount);
+
+    // 3d-3. Winter Christmas Tree Glossy Ornaments & Faceted 3D Golden Star Topper (58% -> 92% Winter)
+    if (this.seasons[3] > 0.56) {
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+      const dec = this.progs.christmasDecor;
+      gl.useProgram(dec.program);
+      gl.uniformMatrix4fv(dec.uniforms._ViewProjection, false, this.vpHistory[0]);
+      gl.uniformMatrix4fv(dec.uniforms._World, false, this.treeWorld);
+      gl.uniform1f(dec.uniforms._Time, this.time);
+      gl.uniform1f(dec.uniforms._WindStrength, effectiveWind);
+      gl.uniform3fv(dec.uniforms._CameraPosition, this.camPos);
+      gl.uniform1f(dec.uniforms._FogDensity, this.params.fogDensity);
+      this._bindSkyUniforms(dec.uniforms);
+
+      gl.bindVertexArray(this.christmasDecorMesh.vao);
+      gl.drawElements(gl.TRIANGLES, this.christmasDecorMesh.count, this.christmasDecorMesh.indexType, 0);
     }
 
-    // 3e. Camera-Facing Radial Volumetric Crown Halo (tinted per season, fades in winter & day)
+    // 3e. Camera-Facing Radial Volumetric Crown Halo (warm holiday golden glow in Winter night!)
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
 
-    const haloSeasonFactor = 1.0 - this.seasons[3] * 0.72 - this.seasons[1] * 0.35;
+    const xmasGlowAmt = Math.max(0, Math.min(1, (this.seasons[3] - 0.55) / 0.35));
+    const haloSeasonFactor = 1.0 - this.seasons[3] * (0.72 - 0.52 * xmasGlowAmt) - this.seasons[1] * 0.35;
+    const haloR = lightCol[0] * (1 - xmasGlowAmt) + 1.00 * xmasGlowAmt;
+    const haloG = lightCol[1] * (1 - xmasGlowAmt) + 0.76 * xmasGlowAmt;
+    const haloB = lightCol[2] * (1 - xmasGlowAmt) + 0.34 * xmasGlowAmt;
+
     const glow = this.progs.glow;
     gl.useProgram(glow.program);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.texGlow); gl.uniform1i(glow.uniforms._Texture, 0);
@@ -1175,9 +1241,26 @@ export class ParticleSceneEngine {
     gl.uniform1f(glow.uniforms._Opacity, 0.055 * haloSeasonFactor * (1.0 - this.dayAmount * 0.78));
     gl.uniform1f(glow.uniforms._Additive, 0.28 * (1.0 - this.dayAmount * 0.6));
     gl.uniform1f(glow.uniforms._RayDistance, 0.42);
-    gl.uniform3fv(glow.uniforms._Tint, lightCol);
+    gl.uniform3f(glow.uniforms._Tint, haloR, haloG, haloB);
     gl.bindVertexArray(this.glowMesh.vao);
     gl.drawElements(gl.TRIANGLES, this.glowMesh.count, this.glowMesh.indexType, 0);
+
+    // 3e-2. Winter Christmas Tree 240 Warm Twinkling Spiral Fairy Lights (55% -> 86% Winter)
+    if (this.seasons[3] > 0.53) {
+      const cl = this.progs.christmasLights;
+      gl.useProgram(cl.program);
+      gl.uniformMatrix4fv(cl.uniforms._ViewProjection, false, this.vpHistory[0]);
+      gl.uniformMatrix4fv(cl.uniforms._World, false, this.treeWorld);
+      gl.uniform3f(cl.uniforms._CameraRight, this.viewMat[0], this.viewMat[4], this.viewMat[8]);
+      gl.uniform3f(cl.uniforms._CameraUp, this.viewMat[1], this.viewMat[5], this.viewMat[9]);
+      gl.uniform1f(cl.uniforms._Time, this.time);
+      gl.uniform1f(cl.uniforms._WindStrength, effectiveWind);
+      gl.uniform4fv(cl.uniforms._Seasons, this.seasons);
+      gl.uniform1f(cl.uniforms._DayAmount, this.dayAmount);
+
+      gl.bindVertexArray(this.christmasLightsMesh.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, this.christmasLightsMesh.count, this.christmasLightsMesh.indexType, 0, this.christmasLightsCount);
+    }
 
     // 3f. 4-Season Particles (continuous additive night <-> premultiplied alpha day)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);

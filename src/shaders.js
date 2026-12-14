@@ -589,13 +589,13 @@ void main(void) {
   vec3 autumnNight = baseAlbedo * vec3(1.52, 0.98, 0.56) + vec3(0.025, 0.015, 0.005);
   vec3 autumnDay   = baseAlbedo * vec3(1.95, 1.32, 0.58) + vec3(0.07, 0.045, 0.012);
 
-  // Organic spreading snow-blanket coverage so winter snow creeps naturally across terrain hollows
+  // Organic spreading snow-blanket coverage: blankets the meadow fully by ~55% winter BEFORE snowman & decor emerge
   float snowDriftNoise = clamp(
     0.5 + 0.30 * sin(vWorld.x * 0.42 + vWorld.z * 0.36) * cos(vWorld.x * 0.23 - vWorld.z * 0.48)
         + 0.20 * (baseAlbedo.g * 2.0 - 0.5),
     0.0, 1.0
   );
-  float snowCover = smoothstep(snowDriftNoise * 0.42, snowDriftNoise * 0.42 + 0.58, _Seasons.w);
+  float snowCover = smoothstep(snowDriftNoise * 0.26, snowDriftNoise * 0.26 + 0.34, _Seasons.w);
 
   // Powdery sparkling snow blanket in Winter
   float snowGrain = baseAlbedo.g * 0.35 + 0.65;
@@ -654,13 +654,16 @@ void main(void) {
     (_SkyColor * 0.85 + vec3(0.10, 0.06, 0.04)) * _Seasons.z +
     (vec3(0.32, 0.48, 0.78)) * _Seasons.w;
   vec3 nightBake = bakeSkySq * nightSkyAmbient;
-  // Tree glow illuminates ground in Spring/Summer/Autumn; softer icy moon glow in Winter
-  nightBake += mix(bakeChannels.y, bakeChannels.z, _LightBakeChannel) * _LightColor * _LightColor * (1. - _ContentTransitionProgress) * mix(1.0, 0.22, _Seasons.w);
+  // Tree glow illuminates ground; in Winter, warm golden Christmas lights pool cozily onto the snow as lights turn on!
+  float christmasLightGlow = smoothstep(0.54, 0.88, _Seasons.w);
+  vec3 winterGroundGlow = mix(_LightColor * _LightColor * 0.22, vec3(0.95, 0.62, 0.22) * 0.68, christmasLightGlow);
+  vec3 seasonalTreeBake = mix(_LightColor * _LightColor, winterGroundGlow, _Seasons.w);
+  nightBake += mix(bakeChannels.y, bakeChannels.z, _LightBakeChannel) * seasonalTreeBake * (1. - _ContentTransitionProgress);
 
   // --- Day sunlight + sky fill + canopy dappled shade ---
   float sunDiff = max(dot(n, sunDir), 0.0);
-  // Bare winter branches cast a lighter shadow than leafy spring/summer/autumn crowns
-  float shadeDepth = mix(0.46, 0.84, _Seasons.w);
+  // Evergreen Christmas tree still casts a rich cozy shadow on the winter snowfield
+  float shadeDepth = mix(0.46, 0.56, _Seasons.w);
   float canopyShade = mix(1.0, shadeDepth, smoothstep(0.15, 0.85, bakeChannels.y));
   vec3 daySunTint =
     vec3(1.18, 1.08, 0.92) * _Seasons.x +
@@ -752,20 +755,19 @@ void main(void) {
   float t = aPos.y;
   float phase = aInstanceMeta.z;
 
-  // Season blade growth: tallest lush summer meadow -> graceful autumn reeds -> mostly snow-covered winter
+  // Season blade growth: tallest lush summer meadow -> graceful autumn reeds -> snow-buried early in winter
   float winterSurvivor = step(0.87, fract(phase * 13.37 + aInstanceMeta.y * 7.13)) * 0.48;
   // In Autumn, gently compress grass beneath the canopy & foreground leaf-drift pockets so piled maple leaves stand out richly
   float leafDriftClear = mix(0.42, 1.0, smoothstep(1.1, 5.4, length(baseXZ)));
   float autumnBladeScale = 1.06 * mix(1.0, leafDriftClear, smoothstep(0.15, 0.85, _Seasons.z));
-  float seasonScale =
-    1.00 * _Seasons.x +
-    1.18 * _Seasons.y +
-    autumnBladeScale * _Seasons.z +
-    winterSurvivor * _Seasons.w;
+  float nonWinterSumG = max(_Seasons.x + _Seasons.y + _Seasons.z, 0.0001);
+  float nonWinterScale = (1.00 * _Seasons.x + 1.18 * _Seasons.y + autumnBladeScale * _Seasons.z) / nonWinterSumG;
+  float snowBurial = smoothstep(0.06, 0.56, _Seasons.w);
+  float seasonScale = mix(nonWinterScale, winterSurvivor, snowBurial);
 
-  // Gently tuck grass blades beneath the winter snowman footprint as it forms
+  // Gently tuck grass blades beneath the winter snowman footprint before it begins rising at 62% winter
   float distSnowman = length(baseXZ - _SnowmanPos);
-  float snowmanClear = mix(1.0, smoothstep(0.45, 0.95, distSnowman), smoothstep(0.18, 0.55, _Seasons.w));
+  float snowmanClear = mix(1.0, smoothstep(0.45, 0.95, distSnowman), smoothstep(0.40, 0.64, _Seasons.w));
   seasonScale *= snowmanClear;
 
   // Cull snow-buried blades off-screen cleanly for extra winter GPU speed
@@ -952,17 +954,24 @@ void main(void) {
 `;
 
 // ---------------------------------------------------------------------------
-// Grounded 3D Tree Trunk & Branches (with Winter Snow Accumulation on Branch Tops!)
+// Grounded 3D Tree Trunk & Branches — True 4-Season Continuous 3D Morphing
 // ---------------------------------------------------------------------------
 export const TREE_VERT = /* glsl */ `#version 300 es
-in vec3 aPos;
-in vec3 aNormal;
+in vec3 aPos0;
+in vec3 aPos1;
+in vec3 aPos2;
+in vec3 aPos3;
+in vec3 aNorm0;
+in vec3 aNorm1;
+in vec3 aNorm2;
+in vec3 aNorm3;
 in vec4 aColor;
 
 uniform mat4 _ViewProjection;
 uniform mat4 _World;
 uniform float _Time;
 uniform float _WindStrength;
+uniform vec4 _Seasons;
 
 out vec3 vWorldPos;
 out vec3 vLocalPos;
@@ -970,8 +979,20 @@ out vec3 vNormal;
 out vec4 vColor;
 
 void main(void) {
-  vec3 local = aPos;
-  vLocalPos = aPos;
+  vec3 basePos =
+    aPos0 * _Seasons.x +
+    aPos1 * _Seasons.y +
+    aPos2 * _Seasons.z +
+    aPos3 * _Seasons.w;
+  vec3 baseNorm = normalize(
+    aNorm0 * _Seasons.x +
+    aNorm1 * _Seasons.y +
+    aNorm2 * _Seasons.z +
+    aNorm3 * _Seasons.w
+  );
+
+  vec3 local = basePos;
+  vLocalPos = basePos;
   float hFactor = smoothstep(0.4, 4.8, local.y);
   float swayPhase = _Time * (1.15 + _WindStrength * 0.4) + local.x * 0.9 + local.z * 0.7;
   float sway = sin(swayPhase) * 0.055 * (0.45 + _WindStrength * 0.85) * hFactor;
@@ -981,7 +1002,7 @@ void main(void) {
 
   vec4 world = _World * vec4(local, 1.0);
   vWorldPos = world.xyz;
-  vNormal = normalize((_World * vec4(aNormal, 0.0)).xyz);
+  vNormal = normalize((_World * vec4(baseNorm, 0.0)).xyz);
   vColor = aColor;
   gl_Position = _ViewProjection * world;
 }
@@ -1044,20 +1065,22 @@ void main(void) {
   float crownWrap = max(dot(Nbump, Lcrown) * 0.5 + 0.5, 0.0);
   float upLight = max(Nbump.y * 0.5 + 0.5, 0.0);
 
-  // Base woody cherry-mahogany bark + subtle mossy tint near roots in Spring/Summer
+  // Base woody bark + subtle mossy tint near roots in Spring/Summer
   vec3 barkTint = vColor.rgb * creviceAO + vec3(0.055, 0.038, 0.032) * lenticelFlecks;
   float rootMoss = smoothstep(0.62, -0.05, vLocalPos.y) * smoothstep(-0.1, 0.65, Nbump.y) * (_Seasons.x * 0.55 + _Seasons.y * 0.90);
   barkTint = mix(barkTint, vec3(0.09, 0.22, 0.08), rootMoss * 0.65);
 
-  // Night bark lighting
+  // Night bark lighting (warm holiday bounce inside the Christmas tree!)
+  float christmasGlow = smoothstep(0.55, 0.88, _Seasons.w);
   vec3 barkNightBase = barkTint * 0.68;
   vec3 nightBark = barkNightBase * (_SkyColor * 0.18 + vec3(0.04, 0.03, 0.05))
     + barkNightBase * _SkyColor * (sunDiff * 0.46 + rim * 0.50)
-    + barkNightBase * _LightColor * _LightColor * (crownWrap * crownAtt * 0.94 + upLight * 0.22) * (1.0 - _Seasons.w * 0.65);
+    + barkNightBase * _LightColor * _LightColor * (crownWrap * crownAtt * 0.94 + upLight * 0.22) * (1.0 - _Seasons.w * 0.55)
+    + barkNightBase * vec3(1.15, 0.72, 0.28) * christmasGlow * 0.65;
 
   // Day bark lighting
   vec3 barkDayBase = barkTint * vec3(0.98, 0.84, 0.74);
-  float upperShade = mix(0.55, 1.0, smoothstep(2.2, 0.0, crownDist) + _Seasons.w * 0.5);
+  float upperShade = mix(0.55, 0.72, smoothstep(2.2, 0.0, crownDist));
   vec3 dayBark = barkDayBase * (
     vec3(1.18, 1.06, 0.92) * (sunDiff * 0.92 * upperShade)
     + vec3(0.28, 0.38, 0.52) * (0.40 + 0.36 * upLight)
@@ -1066,14 +1089,14 @@ void main(void) {
 
   vec3 col = mix(nightBark, dayBark, _DayAmount);
 
-  // Winter snow piling naturally on upward-facing top surfaces + frosty bark crevices
+  // Winter snow piling naturally on upward-facing bark surfaces & roots
   if (_Seasons.w > 0.01) {
     float snowNoise = 0.5 + 0.5 * sin(vWorldPos.x * 7.5 + vWorldPos.z * 6.3) * cos(vWorldPos.y * 5.2);
-    float snowMask = smoothstep(0.22, 0.66, Nbump.y + (snowNoise - 0.5) * 0.24) * _Seasons.w;
-    float frostRim = smoothstep(0.35, 0.85, h0) * rim * 0.35 * _Seasons.w;
+    float snowMask = smoothstep(0.24, 0.68, Nbump.y + (snowNoise - 0.5) * 0.24) * smoothstep(0.08, 0.60, _Seasons.w);
+    float frostRim = smoothstep(0.35, 0.85, h0) * rim * 0.28 * _Seasons.w;
     vec3 snowNight = vec3(0.56, 0.72, 0.98) * (0.42 + 0.45 * sunDiff + 0.40 * rim);
     vec3 snowDay   = vec3(0.95, 0.98, 1.03) * (0.58 + 0.52 * sunDiff) + vec3(0.16, 0.24, 0.38) * (1.0 - sunDiff);
-    col = mix(col, mix(snowNight, snowDay, _DayAmount), clamp(snowMask * 0.96 + frostRim, 0.0, 1.0));
+    col = mix(col, mix(snowNight, snowDay, _DayAmount), clamp(snowMask * 0.88 + frostRim, 0.0, 1.0));
   }
 
   float dist = distance(vWorldPos, _CameraPosition);
@@ -1086,11 +1109,15 @@ void main(void) {
 `;
 
 // ---------------------------------------------------------------------------
-// Instanced 5,800 Seasonal Canopy Sprigs (Sakura -> Lush Green Leaves -> Maple -> Bare Winter)
+// Instanced 5,800 Seasonal Canopy Sprigs — Continuous 4-Season 3D Morphing
+// Sakura -> Lush Zelkova Leaves -> Tiered Maple -> Snow-Dusted Christmas Fir Pine!
 // ---------------------------------------------------------------------------
 export const BLOSSOM_VERT = /* glsl */ `#version 300 es
 in vec2 aCorner;
-in vec4 aInstPosSize;
+in vec4 aInstPosSize0;
+in vec4 aInstPosSize1;
+in vec4 aInstPosSize2;
+in vec4 aInstPosSize3;
 in vec4 aInstColorRot;
 
 uniform mat4 _ViewProjection;
@@ -1105,37 +1132,37 @@ out vec2 vUV;
 out vec3 vBaseSeedColor;
 out float vSeed;
 out vec3 vWorldPos;
-out float vShedAlpha;
+out float vUpBias;
+out float vLocalY;
 
 void main(void) {
-  vec3 local = aInstPosSize.xyz;
+  vec4 ps =
+    aInstPosSize0 * _Seasons.x +
+    aInstPosSize1 * _Seasons.y +
+    aInstPosSize2 * _Seasons.z +
+    aInstPosSize3 * _Seasons.w;
+
+  vec3 local = ps.xyz;
   float seed = aInstColorRot.w;
 
-  // Staggered graceful leaf shedding into bare branches during Winter
-  float shedStart = 0.04 + fract(seed * 7.13) * 0.52;
-  float shedMask = 1.0 - smoothstep(shedStart, shedStart + 0.38, _Seasons.w);
-  if (shedMask < 0.02) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    vShedAlpha = 0.0;
-    return;
-  }
-
-  // Compact cards for Summer & Autumn so each 8-leaf twig spray renders delicate, realistic small leaves
-  float seasonSize = (1.0 - 0.10 * _Seasons.y - 0.08 * _Seasons.z) * (0.35 + 0.65 * shedMask);
-  float size = aInstPosSize.w * seasonSize;
+  // Fine-tuned card sizing per season (compact leaves in Summer/Autumn, full evergreen pine boughs in Winter)
+  float seasonSize = 1.0 * _Seasons.x + 0.90 * _Seasons.y + 0.92 * _Seasons.z + 1.18 * _Seasons.w;
+  float size = ps.w * seasonSize;
 
   float hFactor = smoothstep(0.4, 4.8, local.y);
   float swayPhase = _Time * (1.15 + _WindStrength * 0.4) + local.x * 0.9 + local.z * 0.7;
   float sway = sin(swayPhase) * 0.055 * (0.45 + _WindStrength * 0.85) * hFactor;
-  float flutter = sin(_Time * (2.6 + fract(seed) * 1.5) + seed * 23.0) * 0.032 * (0.45 + _WindStrength * 0.65);
+  float flutter = sin(_Time * (2.6 + fract(seed) * 1.5) + seed * 23.0) * 0.032 * (0.45 + _WindStrength * 0.65) * (1.0 - _Seasons.w * 0.55);
 
   local.x += sway + flutter;
-  local.y += cos(_Time * 2.1 + seed * 17.0) * 0.018 - (1.0 - shedMask) * 0.22;
+  local.y += cos(_Time * 2.1 + seed * 17.0) * 0.018 * (1.0 - _Seasons.w * 0.5);
   local.z += sway * 0.45 - flutter * 0.5;
 
   vec3 centerWorld = (_World * vec4(local, 1.0)).xyz;
 
-  float ang = seed * 6.28318 + sin(_Time * 1.5 + seed * 11.0) * 0.16 * (0.5 + _WindStrength * 0.5);
+  // Keep winter pine bough fans oriented slightly more upright/draped so snow sits naturally on top
+  float spinBase = mix(seed * 6.28318, (seed - 0.5) * 1.35, _Seasons.w);
+  float ang = spinBase + sin(_Time * 1.5 + seed * 11.0) * 0.14 * (0.5 + _WindStrength * 0.5) * (1.0 - _Seasons.w * 0.6);
   float cs = cos(ang), sn = sin(ang);
   vec2 rc = vec2(aCorner.x * cs - aCorner.y * sn, aCorner.x * sn + aCorner.y * cs) * size;
 
@@ -1146,7 +1173,9 @@ void main(void) {
   vBaseSeedColor = aInstColorRot.rgb;
   vSeed = seed;
   vWorldPos = worldPos;
-  vShedAlpha = shedMask;
+  // Unrotated screen-up coordinate so winter snow settles naturally along the top of every evergreen bough
+  vUpBias = (aCorner.x * sn + aCorner.y * cs);
+  vLocalY = local.y;
 }
 `;
 
@@ -1157,7 +1186,8 @@ in vec2 vUV;
 in vec3 vBaseSeedColor;
 in float vSeed;
 in vec3 vWorldPos;
-in float vShedAlpha;
+in float vUpBias;
+in float vLocalY;
 
 uniform vec3 _CameraPosition;
 uniform vec3 _LightPosition;
@@ -1194,9 +1224,19 @@ float mapleLeaf(vec2 p, float angle, float radius) {
   return smoothstep(radius * star, radius * star * 0.66, r);
 }
 
-void main(void) {
-  if (vShedAlpha < 0.05) discard;
+// Winter: feathery radiating evergreen pine/fir needle bough spray
+float pineSprig(vec2 p, float angle, float radius) {
+  float cs = cos(angle), sn = sin(angle);
+  vec2 q = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+  float r = length(q);
+  float a = atan(q.y, q.x);
+  // Crisp serrated evergreen fir needle silhouette
+  float needles = 0.62 + 0.38 * pow(0.5 + 0.5 * cos(11.0 * a), 1.65);
+  float stretch = length(vec2(q.x * 1.18, q.y * 0.92));
+  return smoothstep(radius * needles, radius * needles * 0.62, stretch);
+}
 
+void main(void) {
   vec2 p0 = vUV - vec2( 0.00,  0.22);
   vec2 p1 = vUV - vec2(-0.32, -0.22);
   vec2 p2 = vUV - vec2( 0.34, -0.18);
@@ -1207,7 +1247,7 @@ void main(void) {
     springA = max(sakuraFlower(p0, 0.52), max(sakuraFlower(p1, 0.48), sakuraFlower(p2, 0.46)));
   }
 
-  // Summer & Autumn: 8-leaf miniature twig cluster with per-leaf shade variation & overlap edge separation
+  // Summer & Autumn: 8-leaf miniature twig cluster
   float summerA = 0.0;
   float autumnA = 0.0;
   float sumBestK = 0.0;
@@ -1219,22 +1259,14 @@ void main(void) {
 
   if (_Seasons.y + _Seasons.z > 0.005) {
     const vec2 leafOffsets[8] = vec2[8](
-      vec2( 0.00,  0.48),
-      vec2(-0.44,  0.26),
-      vec2( 0.46,  0.22),
-      vec2(-0.18,  0.04),
-      vec2( 0.22, -0.04),
-      vec2(-0.50, -0.26),
-      vec2( 0.44, -0.32),
-      vec2( 0.02, -0.46)
+      vec2( 0.00,  0.48), vec2(-0.44,  0.26), vec2( 0.46,  0.22), vec2(-0.18,  0.04),
+      vec2( 0.22, -0.04), vec2(-0.50, -0.26), vec2( 0.44, -0.32), vec2( 0.02, -0.46)
     );
     const float leafAngles[8] = float[8](
-       0.12, -0.82,  0.86, -0.34,
-       0.42, -1.12,  1.05, -0.15
+       0.12, -0.82,  0.86, -0.34, 0.42, -1.12,  1.05, -0.15
     );
     const float leafRadii[8] = float[8](
-      0.24, 0.23, 0.22, 0.25,
-      0.24, 0.22, 0.23, 0.25
+      0.24, 0.23, 0.22, 0.25, 0.24, 0.22, 0.23, 0.25
     );
 
     vec2 bestLP = vec2(0.0);
@@ -1243,10 +1275,7 @@ void main(void) {
 
     for (int k = 0; k < 8; k++) {
       float fk = float(k);
-      vec2 jitter = vec2(
-        sin(vSeed * 31.7 + fk * 2.13),
-        cos(vSeed * 47.3 + fk * 3.41)
-      ) * 0.06;
+      vec2 jitter = vec2(sin(vSeed * 31.7 + fk * 2.13), cos(vSeed * 47.3 + fk * 3.41)) * 0.06;
       vec2 lp = vUV - (leafOffsets[k] + jitter);
       float ang = leafAngles[k] + (vSeed - 0.5) * 0.55;
       float rad = leafRadii[k];
@@ -1258,9 +1287,7 @@ void main(void) {
           summerA = sm;
           sumBestK = fk;
           if (_Seasons.y >= _Seasons.z) {
-            bestLP = lp;
-            bestAng = ang;
-            bestRad = rad;
+            bestLP = lp; bestAng = ang; bestRad = rad;
           }
         } else if (sm > sumSecond) {
           sumSecond = sm;
@@ -1274,9 +1301,7 @@ void main(void) {
           autumnA = am;
           autBestK = fk;
           if (_Seasons.z > _Seasons.y) {
-            bestLP = lp;
-            bestAng = ang;
-            bestRad = rad + 0.03;
+            bestLP = lp; bestAng = ang; bestRad = rad + 0.03;
           }
         } else if (am > autSecond) {
           autSecond = am;
@@ -1284,17 +1309,25 @@ void main(void) {
       }
     }
 
-    // Fine midrib vein & radial tip coordinate inside the winning miniature leaf
     float csV = cos(bestAng), snV = sin(bestAng);
     vec2 qV = vec2(bestLP.x * csV - bestLP.y * snV, bestLP.x * snV + bestLP.y * csV);
     leafVein = smoothstep(0.026, 0.004, abs(qV.x)) * smoothstep(bestRad * 0.85, 0.0, length(qV));
     leafRadial = smoothstep(0.04, bestRad, length(bestLP));
   }
 
-  float activeLeafWeight = max(_Seasons.x + _Seasons.y + _Seasons.z, 0.001);
-  float alpha = (springA * _Seasons.x + summerA * _Seasons.y + autumnA * _Seasons.z) / activeLeafWeight;
-  alpha *= vShedAlpha;
+  // Winter: 4-tuft lush evergreen fir needle bough fan
+  float winterA = 0.0;
+  float pineEdge = 0.0;
+  if (_Seasons.w > 0.005) {
+    float n0 = pineSprig(vUV - vec2( 0.00,  0.22),  0.10 + vSeed, 0.56);
+    float n1 = pineSprig(vUV - vec2(-0.32, -0.14), -0.65 + vSeed, 0.52);
+    float n2 = pineSprig(vUV - vec2( 0.34, -0.12),  0.72 + vSeed, 0.52);
+    float n3 = pineSprig(vUV - vec2( 0.02, -0.32), -0.15 + vSeed, 0.48);
+    winterA = max(max(n0, n1), max(n2, n3));
+    pineEdge = smoothstep(0.15, 0.85, length(vUV));
+  }
 
+  float alpha = springA * _Seasons.x + summerA * _Seasons.y + autumnA * _Seasons.z + winterA * _Seasons.w;
   if (alpha < 0.22) discard;
 
   float c0 = smoothstep(0.16, 0.02, length(p0));
@@ -1320,7 +1353,6 @@ void main(void) {
   float topGrad = smoothstep(-0.8, 0.85, fromCenter.y);
   float backlit = pow(max(0.0, dot(viewDir, Lsun)), 3.2) * (0.4 + 0.6 * topGrad);
 
-  // Per-leaf deterministic color/shade variation + subtle rim & overlap contact AO so tiny leaves stay crisp
   float sumLeafVar = fract(vSeed * 13.7 + sumBestK * 0.381966);
   float autLeafVar = fract(vSeed * 17.3 + autBestK * 0.618034);
   float sumEdgeAO = mix(0.78, 1.02, smoothstep(0.22, 0.72, summerA)) * mix(1.0, 0.84, smoothstep(0.25, 0.85, sumSecond));
@@ -1339,7 +1371,7 @@ void main(void) {
   sprD = sprD * (0.54 + 0.48 * sunSide + 0.26 * topGrad) * crownAO * vec3(1.04, 0.99, 0.98)
        + vec3(1.0, 0.82, 0.90) * backlit * 0.28;
 
-  // --- Summer lush emerald / lime miniature broadleaf spray ---
+  // --- Summer lush emerald / lime miniature Zelkova broadleaf spray ---
   vec3 sumDeep   = vec3(0.04, 0.22, 0.085);
   vec3 sumMid    = vec3(0.14, 0.48, 0.15);
   vec3 sumBright = vec3(0.42, 0.74, 0.20);
@@ -1364,8 +1396,34 @@ void main(void) {
   vec3 autD = autBase * (0.48 + 0.54 * sunSide + 0.24 * topGrad) * crownAO * vec3(1.08, 0.96, 0.86)
             + vec3(1.05, 0.48, 0.14) * backlit * 0.45;
 
-  vec3 nightCol = (sprN * _Seasons.x + sumN * _Seasons.y + autN * _Seasons.z) / activeLeafWeight;
-  vec3 dayCol   = (sprD * _Seasons.x + sumD * _Seasons.y + autD * _Seasons.z) / activeLeafWeight;
+  // --- Winter evergreen Christmas fir needles dusted with fresh white snow ---
+  vec3 pineDeep   = vec3(0.025, 0.13, 0.075);
+  vec3 pineMid    = vec3(0.06,  0.24, 0.13);
+  vec3 pineTip    = vec3(0.11,  0.34, 0.18);
+  float coneRadialAO = mix(0.54, 1.08, smoothstep(0.15, 1.55, length(vWorldPos.xz)));
+  float tierShade = 0.78 + 0.22 * sin(vLocalY * 10.5);
+  vec3 pineBase = mix(pineDeep, mix(pineMid, pineTip, pineEdge), 0.25 + 0.45 * sunSide + 0.30 * fract(vSeed * 9.3));
+  pineBase *= coneRadialAO * tierShade;
+
+  // Soft snow resting naturally on the upper edges of evergreen pine boughs (accumulates 0.14 -> 0.62)
+  float boughSnowNoise = fract(vSeed * 19.7 + sin(vUV.x * 5.0) * 0.18);
+  float boughSnow = smoothstep(0.18, 0.62, vUpBias + (boughSnowNoise - 0.5) * 0.42)
+                  * smoothstep(0.14, 0.62, _Seasons.w);
+
+  // Subtle cozy golden inner-tree warmth when Christmas fairy lights illuminate (0.55 -> 0.88)
+  float christmasGlow = smoothstep(0.55, 0.88, _Seasons.w);
+  vec3 pineN = pineBase * (0.45 + 0.40 * sunSide + 0.25 * topGrad)
+             + vec3(0.24, 0.15, 0.05) * christmasGlow * (0.55 + 0.45 * (1.0 - pineEdge));
+  vec3 snowPineN = vec3(0.56, 0.70, 0.92) * (0.48 + 0.42 * sunSide)
+                 + vec3(0.28, 0.19, 0.08) * christmasGlow * 0.45;
+  vec3 winN = mix(pineN, snowPineN, boughSnow * 0.82);
+
+  vec3 pineD = pineBase * (0.52 + 0.58 * sunSide + 0.24 * topGrad) * vec3(0.98, 1.02, 1.04);
+  vec3 snowPineD = vec3(0.92, 0.96, 1.02) * (0.68 + 0.42 * sunSide) + vec3(0.14, 0.22, 0.36) * (1.0 - sunSide);
+  vec3 winD = mix(pineD, snowPineD, boughSnow * 0.88);
+
+  vec3 nightCol = sprN * _Seasons.x + sumN * _Seasons.y + autN * _Seasons.z + winN * _Seasons.w;
+  vec3 dayCol   = sprD * _Seasons.x + sumD * _Seasons.y + autD * _Seasons.z + winD * _Seasons.w;
   vec3 col = mix(nightCol, dayCol, _DayAmount);
 
   float dist = distance(vWorldPos, _CameraPosition);
@@ -2352,8 +2410,8 @@ void main(void) {
   float anchorY = aPartMeta.z;
   float aux = aPartMeta.w;
 
-  // Overall snowman emergence smoothly begins once fresh snow blankets the ground (zero pop!)
-  float snowProg = smoothstep(0.32, 0.96, _Seasons.w);
+  // Snowman rises smoothly only AFTER fresh white snow has fully blanketed the meadow (62% -> 98% Winter)
+  float snowProg = smoothstep(0.62, 0.98, _Seasons.w);
   float partP = smoothstep(stageStart * 0.66, stageStart * 0.66 + 0.34, snowProg);
 
   if (partP < 0.003) {
@@ -2544,4 +2602,247 @@ void main(void) {
   fragColor = vec4(col, 1.0);
 }
 `;
+
+// ---------------------------------------------------------------------------
+// Winter Christmas Tree Glossy Ornaments & Faceted 3D Golden Star Topper
+// Emerges bottom-to-top smoothly (58% -> 92% Winter) after snow & pine settle
+// ---------------------------------------------------------------------------
+export const CHRISTMAS_DECOR_VERT = /* glsl */ `#version 300 es
+in vec3 aPos;
+in vec3 aNormal;
+in vec4 aCenterStage; // (cx, cy, cz, stageStart)
+in float aMatId;      // 0=ruby, 1=gold, 2=champagne, 3=cap-gold, 4=star-topper
+
+uniform mat4 _ViewProjection;
+uniform mat4 _World;
+uniform float _Time;
+uniform float _WindStrength;
+uniform vec4 _Seasons;
+
+out vec3 vWorldPos;
+out vec3 vNormal;
+out float vMatId;
+out float vAppear;
+
+void main(void) {
+  float stageStart = aCenterStage.w;
+  float p = smoothstep(stageStart, stageStart + 0.14, _Seasons.w);
+  if (p < 0.005) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vWorldPos = vec3(0.0);
+    vNormal = vec3(0.0, 1.0, 0.0);
+    vMatId = aMatId;
+    vAppear = 0.0;
+    return;
+  }
+
+  float eased = 1.0 - pow(1.0 - p, 3.0);
+  vec3 center = aCenterStage.xyz;
+  vec3 rel = aPos - center;
+  vec3 nLocal = aNormal;
+
+  if (aMatId > 3.5) {
+    // 3D golden star topper rotates gently & rises softly into its crown mount
+    float spin = _Time * 0.45 + (1.0 - eased) * 1.4;
+    float cs = cos(spin), sn = sin(spin);
+    rel = vec3(rel.x * cs - rel.z * sn, rel.y, rel.x * sn + rel.z * cs) * eased;
+    nLocal = vec3(nLocal.x * cs - nLocal.z * sn, nLocal.y, nLocal.x * sn + nLocal.z * cs);
+    center.y -= (1.0 - eased) * 0.22;
+  } else {
+    rel *= eased;
+  }
+
+  vec3 local = center + rel;
+
+  // Match tree trunk & foliage gentle wind sway
+  float hFactor = smoothstep(0.4, 4.8, local.y);
+  float swayPhase = _Time * (1.15 + _WindStrength * 0.4) + local.x * 0.9 + local.z * 0.7;
+  float sway = sin(swayPhase) * 0.055 * (0.45 + _WindStrength * 0.85) * hFactor;
+  local.x += sway;
+  local.z += sway * 0.45;
+
+  vec4 world = _World * vec4(local, 1.0);
+  vWorldPos = world.xyz;
+  vNormal = normalize((_World * vec4(nLocal, 0.0)).xyz);
+  vMatId = aMatId;
+  vAppear = eased;
+  gl_Position = _ViewProjection * world;
+}
+`;
+
+export const CHRISTMAS_DECOR_FRAG = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec3 vWorldPos;
+in vec3 vNormal;
+in float vMatId;
+in float vAppear;
+
+uniform vec3 _CameraPosition;
+uniform float _Time;
+uniform float _FogDensity;
+
+layout(location = 0) out vec4 fragColor;
+
+${SKY_INCLUDE}
+
+void main(void) {
+  vec3 N = normalize(vNormal);
+  vec3 V = normalize(_CameraPosition - vWorldPos);
+  vec3 Lsun = normalize(_SkyLightDirection);
+  vec3 H = normalize(Lsun + V);
+  float sunDiff = max(dot(N, Lsun), 0.0);
+  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  float spec = pow(max(dot(N, H), 0.0), 64.0);
+  vec3 R = reflect(-V, N);
+  vec3 envRefl = getSky(R);
+
+  vec3 col;
+  if (vMatId > 3.5) {
+    // 4: Radiant sculpted 3D Golden Star Topper (gleaming metallic gold in Day, luminous HDR bloom at Night!)
+    float twinkle = 0.88 + 0.12 * sin(_Time * 3.1);
+    vec3 goldAlbedo = vec3(1.00, 0.80, 0.28);
+    vec3 starNight = goldAlbedo * (1.55 + 0.65 * sunDiff + 0.55 * fresnel) * twinkle + vec3(1.0, 0.92, 0.65) * spec * 1.4;
+    vec3 starDay   = goldAlbedo * (0.65 + 0.85 * sunDiff + 0.35 * fresnel) + vec3(1.0, 0.94, 0.72) * spec * 1.1 + envRefl * 0.25;
+    col = mix(starNight, starDay, _DayAmount);
+  } else {
+    vec3 baseCol;
+    float metalness = 0.72;
+    if (vMatId < 0.5) {
+      // 0: Classic Glossy Ruby Crimson ornament
+      baseCol = vec3(0.82, 0.08, 0.14);
+    } else if (vMatId < 1.5) {
+      // 1: Burnished Warm Gold ornament
+      baseCol = vec3(0.94, 0.70, 0.22);
+      metalness = 0.88;
+    } else if (vMatId < 2.5) {
+      // 2: Soft Pearlescent Champagne ornament
+      baseCol = vec3(0.95, 0.88, 0.76);
+      metalness = 0.62;
+    } else {
+      // 3: Gold hanger cap
+      baseCol = vec3(0.88, 0.68, 0.26);
+      metalness = 0.85;
+    }
+
+    // Warm fairy-light specular shimmer bouncing off glossy ornaments at night
+    vec3 warmBounce = vec3(1.00, 0.74, 0.32) * (0.28 + 0.42 * fresnel + 0.35 * max(0.0, -N.y * 0.5 + 0.5));
+    vec3 ornNight = baseCol * (0.36 + 0.52 * sunDiff + warmBounce * 0.78)
+                  + mix(vec3(1.0), baseCol, metalness) * (spec * 1.35 + fresnel * 0.45)
+                  + envRefl * (0.22 + 0.35 * fresnel);
+    vec3 ornDay   = baseCol * (0.42 + 0.82 * sunDiff)
+                  + mix(vec3(1.0), baseCol, metalness) * (spec * 1.25 + fresnel * 0.35)
+                  + envRefl * (0.28 + 0.32 * fresnel);
+    col = mix(ornNight, ornDay, _DayAmount);
+  }
+
+  float dist = distance(vWorldPos, _CameraPosition);
+  float fog = min(dist * _FogDensity * mix(0.60, 0.30, _DayAmount), 1.0);
+  vec3 viewDir = normalize(vWorldPos - _CameraPosition);
+  col = mix(col, getSky(viewDir), fog);
+
+  fragColor = vec4(col * vAppear, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
+// Winter Christmas Tree Warm Twinkling Spiral Fairy Lights (240 HDR Bulbs)
+// ---------------------------------------------------------------------------
+export const CHRISTMAS_LIGHT_VERT = /* glsl */ `#version 300 es
+in vec2 aCorner;
+in vec4 aInstPosSize; // (x, y, z, bulbSize)
+in vec4 aInstMeta;    // (stageStart, phase, colorVariant, heightFrac)
+
+uniform mat4 _ViewProjection;
+uniform mat4 _World;
+uniform vec3 _CameraRight;
+uniform vec3 _CameraUp;
+uniform float _Time;
+uniform float _WindStrength;
+uniform vec4 _Seasons;
+uniform float _DayAmount;
+
+out vec2 vUV;
+out float vOn;
+out float vTwinkle;
+out float vColorVar;
+
+void main(void) {
+  float stageStart = aInstMeta.x;
+  float on = smoothstep(stageStart, stageStart + 0.12, _Seasons.w);
+  if (on < 0.005) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vUV = vec2(0.0);
+    vOn = 0.0;
+    vTwinkle = 0.0;
+    vColorVar = 0.0;
+    return;
+  }
+
+  vec3 local = aInstPosSize.xyz;
+  float hFactor = smoothstep(0.4, 4.8, local.y);
+  float swayPhase = _Time * (1.15 + _WindStrength * 0.4) + local.x * 0.9 + local.z * 0.7;
+  float sway = sin(swayPhase) * 0.055 * (0.45 + _WindStrength * 0.85) * hFactor;
+  local.x += sway;
+  local.z += sway * 0.45;
+
+  vec3 centerWorld = (_World * vec4(local, 1.0)).xyz;
+  float phase = aInstMeta.y;
+  float colorVar = aInstMeta.z;
+  float twinkle = 0.66 + 0.34 * sin(_Time * (2.2 + colorVar * 2.8) + phase);
+
+  // Larger soft halo at Night (HDR bloom), sleeker crisp warm bulb in Day
+  float size = aInstPosSize.w * on * mix(1.45, 0.88, _DayAmount) * (0.90 + 0.16 * twinkle);
+  vec3 worldPos = centerWorld + _CameraRight * (aCorner.x * size) + _CameraUp * (aCorner.y * size);
+  gl_Position = _ViewProjection * vec4(worldPos, 1.0);
+
+  vUV = aCorner;
+  vOn = on;
+  vTwinkle = twinkle;
+  vColorVar = colorVar;
+}
+`;
+
+export const CHRISTMAS_LIGHT_FRAG = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec2 vUV;
+in float vOn;
+in float vTwinkle;
+in float vColorVar;
+
+uniform float _DayAmount;
+
+layout(location = 0) out vec4 fragColor;
+
+void main(void) {
+  float r = length(vUV);
+  if (r > 1.0 || vOn < 0.005) discard;
+
+  // Classic cozy warm fairy light colors: candle gold, warm cream, soft amber-rose
+  vec3 bulbCol;
+  if (vColorVar < 0.52) {
+    bulbCol = vec3(1.00, 0.76, 0.30); // warm golden amber
+  } else if (vColorVar < 0.84) {
+    bulbCol = vec3(1.00, 0.93, 0.74); // cozy warm ivory white
+  } else {
+    bulbCol = vec3(1.00, 0.48, 0.28); // subtle warm festive coral-amber
+  }
+
+  float core = smoothstep(0.46, 0.04, r);
+  float halo = exp(-r * r * 4.5);
+
+  // Night: luminous HDR filament + soft glowing halo (additive feel via premultiplied alpha=0)
+  vec3 nightRGB = (bulbCol * halo * 1.15 + vec3(1.0, 0.98, 0.90) * core * 1.65) * vTwinkle * vOn;
+
+  // Day: crisp warm sunlit glass bulb (premultiplied alpha)
+  float dayAlpha = smoothstep(0.65, 0.22, r) * vOn * 0.92;
+  vec3 dayRGB = mix(bulbCol * 0.95, vec3(1.0, 0.97, 0.88), core * 0.7) * (0.85 + 0.25 * vTwinkle) * dayAlpha;
+
+  vec3 outRGB = mix(nightRGB, dayRGB, _DayAmount);
+  float outA = dayAlpha * _DayAmount;
+  fragColor = vec4(outRGB, outA);
+}
+`;
+
 

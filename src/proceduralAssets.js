@@ -378,234 +378,364 @@ function appendBlossomPuff(pos, norm, col, idx, cx, cy, cz, rx, ry, rz, baseColo
   }
 }
 
+// Shared conical fir profile so Winter pine needles, ornaments, and fairy lights align seamlessly
+export function christmasConeRadius(y, theta = 0) {
+  const hFrac = Math.max(0, Math.min(1, (y - 0.68) / 4.0));
+  const baseR = (1.0 - hFrac) * 2.15 + 0.08;
+  const tierRipple = 1.0 + 0.11 * Math.sin(hFrac * 7.0 * Math.PI * 2);
+  const boughLobe = 1.0 + 0.06 * Math.cos(theta * 6.0 + Math.floor(hFrac * 7.0) * 1.1);
+  return baseR * tierRipple * boughLobe;
+}
+
 export function createCherryBlossomTreeData() {
-  const rand = createRNG(20260412);
-  const pos = [];
-  const norm = [];
-  const col = [];
-  const idx = [];
+  // Build identical-topology tree geometry for each of the 4 iconic seasonal silhouettes:
+  // 0 = Spring (wide-spreading Sakura umbrella)
+  // 1 = Summer (tall grand lush Zelkova dome)
+  // 2 = Autumn (gracefully tiered horizontal Japanese Maple)
+  // 3 = Winter (tall pointed conical Christmas Fir)
+  const buildSeasonSkeleton = (seasonIdx) => {
+    const rand = createRNG(20260412);
+    const pos = [];
+    const norm = [];
+    const col = [];
+    const idx = [];
 
-  // 1. Primary sculpted curved trunk (y = 0 at soil base -> forks around y = 1.65)
-  const trunkP0 = [0.0, -0.18, 0.0];
-  const trunkP1 = [0.06, 0.55, 0.04];
-  const trunkP2 = [-0.14, 1.18, -0.05];
-  const trunkP3 = [-0.06, 1.68, 0.02];
-  appendCurvedBranch(pos, norm, col, idx, trunkP0, trunkP1, trunkP2, trunkP3, 0.31, 0.20, 14, 12, true);
+    // 1. Primary sculpted trunk per season
+    let trunkP0, trunkP1, trunkP2, trunkP3, trunkR0, trunkR1;
+    if (seasonIdx === 0) {
+      // Spring: graceful curved sakura trunk
+      trunkP0 = [0.0, -0.18, 0.0];
+      trunkP1 = [0.06, 0.55, 0.04];
+      trunkP2 = [-0.14, 1.18, -0.05];
+      trunkP3 = [-0.06, 1.68, 0.02];
+      trunkR0 = 0.31; trunkR1 = 0.20;
+    } else if (seasonIdx === 1) {
+      // Summer: tall proud sturdy Zelkova trunk
+      trunkP0 = [0.0, -0.18, 0.0];
+      trunkP1 = [0.02, 0.62, 0.02];
+      trunkP2 = [-0.04, 1.38, -0.02];
+      trunkP3 = [-0.02, 2.08, 0.01];
+      trunkR0 = 0.35; trunkR1 = 0.23;
+    } else if (seasonIdx === 2) {
+      // Autumn: sinuous sculptural Japanese maple trunk
+      trunkP0 = [0.0, -0.18, 0.0];
+      trunkP1 = [-0.12, 0.48, 0.06];
+      trunkP2 = [0.14, 1.06, -0.08];
+      trunkP3 = [0.05, 1.62, 0.02];
+      trunkR0 = 0.27; trunkR1 = 0.16;
+    } else {
+      // Winter: tall straight central Christmas fir spire trunk
+      trunkP0 = [0.0, -0.18, 0.0];
+      trunkP1 = [0.0, 1.25, 0.0];
+      trunkP2 = [0.0, 3.05, 0.0];
+      trunkP3 = [0.0, 4.65, 0.0];
+      trunkR0 = 0.27; trunkR1 = 0.032;
+    }
 
-  // Gnarled exposed surface roots anchoring organically into the grassy knoll
-  for (let r = 0; r < 7; r++) {
-    const ang = (r / 7) * Math.PI * 2 + 0.25 + (rand() - 0.5) * 0.22;
-    const ca = Math.cos(ang), sa = Math.sin(ang);
-    const swayA = ang + (r % 2 === 0 ? 0.28 : -0.24);
-    const c2 = Math.cos(swayA), s2 = Math.sin(swayA);
-    const reach = 0.78 + rand() * 0.34;
-    appendCurvedBranch(
-      pos, norm, col, idx,
-      [ca * 0.14, 0.28, sa * 0.14],
-      [ca * 0.38, 0.10, sa * 0.38],
-      [c2 * (reach * 0.72), -0.04, s2 * (reach * 0.72)],
-      [c2 * reach, -0.24, s2 * reach],
-      0.135, 0.028, 7, 7, false
-    );
-  }
+    appendCurvedBranch(pos, norm, col, idx, trunkP0, trunkP1, trunkP2, trunkP3, trunkR0, trunkR1, 14, 12, true);
 
-  // Track blossom anchor points along boughs and twigs
-  const blossomAnchors = [];
+    // Gnarled exposed surface roots (subtly tucked in Winter under snow skirt, grander in Summer)
+    const rootReachScale = seasonIdx === 1 ? 1.15 : seasonIdx === 3 ? 0.72 : 1.0;
+    for (let r = 0; r < 7; r++) {
+      const ang = (r / 7) * Math.PI * 2 + 0.25 + (rand() - 0.5) * 0.22;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const swayA = ang + (r % 2 === 0 ? 0.28 : -0.24);
+      const c2 = Math.cos(swayA), s2 = Math.sin(swayA);
+      const reach = (0.78 + rand() * 0.34) * rootReachScale;
+      appendCurvedBranch(
+        pos, norm, col, idx,
+        [ca * 0.14, 0.26, sa * 0.14],
+        [ca * 0.36 * rootReachScale, 0.08, sa * 0.36 * rootReachScale],
+        [c2 * (reach * 0.72), -0.05, s2 * (reach * 0.72)],
+        [c2 * reach, -0.24, s2 * reach],
+        0.13 * rootReachScale, 0.026, 7, 7, false
+      );
+    }
 
-  // 2. Five graceful spreading primary boughs creating an iconic wide sakura umbrella silhouette
-  // Note: Camera looks from -Z toward +Z, so +X is screen-left and -X is screen-right
-  const mainBoughs = [
-    // Wide screen-left weeping-arch bough
-    {
-      startT: 0.86,
-      p1: [0.55, 2.05, 0.15],
-      p2: [1.55, 2.55, 0.28],
-      p3: [2.45, 2.38, 0.35],
-      r0: 0.15, r1: 0.048,
-      subCount: 4,
-    },
-    // Wide screen-right sweeping bough (slightly higher for natural asymmetry)
-    {
-      startT: 0.90,
-      p1: [-0.65, 2.20, -0.12],
-      p2: [-1.62, 2.85, -0.22],
-      p3: [-2.52, 2.68, -0.25],
-      r0: 0.145, r1: 0.045,
-      subCount: 4,
-    },
-    // Tall central-left crown leader
-    {
-      startT: 0.98,
-      p1: [0.15, 2.35, -0.20],
-      p2: [0.48, 3.25, -0.45],
-      p3: [0.75, 3.85, -0.35],
-      r0: 0.135, r1: 0.042,
-      subCount: 4,
-    },
-    // Front-leaning graceful bough (adds 3D depth toward viewer)
-    {
-      startT: 0.88,
-      p1: [-0.15, 2.10, -0.58],
-      p2: [-0.45, 2.68, -1.25],
-      p3: [-0.88, 2.82, -1.78],
-      r0: 0.12, r1: 0.038,
-      subCount: 3,
-    },
-    // Back-right crown bough (fills upper silhouette behind center)
-    {
-      startT: 0.94,
-      p1: [-0.28, 2.30, 0.45],
-      p2: [-0.72, 3.15, 1.05],
-      p3: [-1.05, 3.68, 1.48],
-      r0: 0.125, r1: 0.04,
-      subCount: 3,
-    },
-    // Lower graceful side accent branch on left-front
-    {
-      startT: 0.72,
-      p1: [0.42, 1.72, -0.32],
-      p2: [1.18, 2.02, -0.82],
-      p3: [1.82, 1.92, -1.12],
-      r0: 0.095, r1: 0.03,
-      subCount: 2,
-    },
-    // Rear-left graceful bough so 360° back-view silhouette is equally rich and sculptural
-    {
-      startT: 0.84,
-      p1: [0.46, 2.05, 0.52],
-      p2: [1.12, 2.75, 1.18],
-      p3: [1.72, 2.65, 1.62],
-      r0: 0.115, r1: 0.036,
-      subCount: 3,
-    },
-  ];
+    const blossomAnchors = [];
 
-  for (const b of mainBoughs) {
-    const p0 = evalCubicBezier(trunkP0, trunkP1, trunkP2, trunkP3, b.startT);
-    appendCurvedBranch(pos, norm, col, idx, p0, b.p1, b.p2, b.p3, b.r0, b.r1, 10, 9, false);
+    // 2. Seven primary boughs defined per season (exact same subCount array [4,4,4,3,3,2,3] for identical topology!)
+    const seasonalBoughs = [
+      // Season 0: Spring Sakura (wide graceful umbrella)
+      [
+        { startT: 0.86, p1: [ 0.55, 2.05,  0.15], p2: [ 1.55, 2.55,  0.28], p3: [ 2.45, 2.38,  0.35], r0: 0.15,  r1: 0.048, subCount: 4 },
+        { startT: 0.90, p1: [-0.65, 2.20, -0.12], p2: [-1.62, 2.85, -0.22], p3: [-2.52, 2.68, -0.25], r0: 0.145, r1: 0.045, subCount: 4 },
+        { startT: 0.98, p1: [ 0.15, 2.35, -0.20], p2: [ 0.48, 3.25, -0.45], p3: [ 0.75, 3.85, -0.35], r0: 0.135, r1: 0.042, subCount: 4 },
+        { startT: 0.88, p1: [-0.15, 2.10, -0.58], p2: [-0.45, 2.68, -1.25], p3: [-0.88, 2.82, -1.78], r0: 0.12,  r1: 0.038, subCount: 3 },
+        { startT: 0.94, p1: [-0.28, 2.30,  0.45], p2: [-0.72, 3.15,  1.05], p3: [-1.05, 3.68,  1.48], r0: 0.125, r1: 0.040, subCount: 3 },
+        { startT: 0.72, p1: [ 0.42, 1.72, -0.32], p2: [ 1.18, 2.02, -0.82], p3: [ 1.82, 1.92, -1.12], r0: 0.095, r1: 0.030, subCount: 2 },
+        { startT: 0.84, p1: [ 0.46, 2.05,  0.52], p2: [ 1.12, 2.75,  1.18], p3: [ 1.72, 2.65,  1.62], r0: 0.115, r1: 0.036, subCount: 3 },
+      ],
+      // Season 1: Summer Zelkova (tall majestic upward-fanning vase crown & grand dome)
+      [
+        { startT: 0.88, p1: [ 0.52, 2.65,  0.14], p2: [ 1.38, 3.55,  0.24], p3: [ 2.18, 3.92,  0.32], r0: 0.165, r1: 0.052, subCount: 4 },
+        { startT: 0.90, p1: [-0.56, 2.72, -0.10], p2: [-1.45, 3.68, -0.20], p3: [-2.24, 4.05, -0.24], r0: 0.16,  r1: 0.050, subCount: 4 },
+        { startT: 0.98, p1: [ 0.10, 2.95, -0.12], p2: [ 0.24, 3.95, -0.24], p3: [ 0.36, 4.72, -0.22], r0: 0.155, r1: 0.048, subCount: 4 },
+        { startT: 0.90, p1: [-0.14, 2.65, -0.52], p2: [-0.42, 3.45, -1.22], p3: [-0.78, 3.82, -1.85], r0: 0.135, r1: 0.042, subCount: 3 },
+        { startT: 0.95, p1: [-0.22, 2.85,  0.46], p2: [-0.58, 3.78,  1.08], p3: [-0.90, 4.35,  1.58], r0: 0.14,  r1: 0.044, subCount: 3 },
+        { startT: 0.80, p1: [ 0.42, 2.42, -0.34], p2: [ 1.08, 3.12, -0.92], p3: [ 1.65, 3.42, -1.35], r0: 0.115, r1: 0.036, subCount: 2 },
+        { startT: 0.86, p1: [ 0.44, 2.65,  0.48], p2: [ 1.05, 3.55,  1.15], p3: [ 1.62, 3.95,  1.65], r0: 0.13,  r1: 0.040, subCount: 3 },
+      ],
+      // Season 2: Autumn Japanese Maple (sculptural staggered horizontal layered pads)
+      [
+        { startT: 0.68, p1: [ 0.65, 1.58,  0.12], p2: [ 1.68, 1.78,  0.22], p3: [ 2.68, 1.72,  0.28], r0: 0.135, r1: 0.038, subCount: 4 },
+        { startT: 0.84, p1: [-0.62, 2.02, -0.10], p2: [-1.62, 2.45, -0.18], p3: [-2.62, 2.40, -0.22], r0: 0.13,  r1: 0.036, subCount: 4 },
+        { startT: 0.98, p1: [ 0.18, 2.38, -0.14], p2: [ 0.62, 3.15, -0.28], p3: [ 1.18, 3.52, -0.24], r0: 0.125, r1: 0.034, subCount: 4 },
+        { startT: 0.78, p1: [-0.20, 1.85, -0.58], p2: [-0.52, 2.15, -1.38], p3: [-0.95, 2.12, -2.02], r0: 0.11,  r1: 0.032, subCount: 3 },
+        { startT: 0.94, p1: [-0.32, 2.32,  0.42], p2: [-0.92, 2.98,  0.92], p3: [-1.45, 3.22,  1.35], r0: 0.115, r1: 0.034, subCount: 3 },
+        { startT: 0.56, p1: [ 0.36, 1.28, -0.32], p2: [ 1.05, 1.42, -0.88], p3: [ 1.72, 1.38, -1.24], r0: 0.09,  r1: 0.026, subCount: 2 },
+        { startT: 0.88, p1: [ 0.48, 2.18,  0.52], p2: [ 1.24, 2.68,  1.14], p3: [ 1.92, 2.62,  1.52], r0: 0.105, r1: 0.030, subCount: 3 },
+      ],
+      // Season 3: Winter Conical Christmas Fir (7 spiraled descending evergreen bough tiers tucked cleanly inside pine skirt)
+      [
+        { startT: 0.24, p1: [ 0.52, 1.02,  0.14], p2: [ 1.12, 0.84,  0.26], p3: [ 1.62, 0.78,  0.34], r0: 0.105, r1: 0.024, subCount: 4 },
+        { startT: 0.28, p1: [-0.50, 1.18, -0.18], p2: [-1.06, 1.00, -0.32], p3: [-1.52, 0.94, -0.40], r0: 0.102, r1: 0.024, subCount: 4 },
+        { startT: 0.76, p1: [ 0.15, 3.55, -0.11], p2: [ 0.34, 3.45, -0.22], p3: [ 0.50, 3.42, -0.28], r0: 0.068, r1: 0.016, subCount: 4 },
+        { startT: 0.38, p1: [-0.15, 1.68, -0.46], p2: [-0.34, 1.50, -0.94], p3: [-0.52, 1.44, -1.30], r0: 0.092, r1: 0.022, subCount: 3 },
+        { startT: 0.56, p1: [-0.21, 2.55,  0.34], p2: [-0.45, 2.40,  0.68], p3: [-0.66, 2.35,  0.92], r0: 0.082, r1: 0.020, subCount: 3 },
+        { startT: 0.46, p1: [ 0.34, 2.08, -0.28], p2: [ 0.74, 1.92, -0.62], p3: [ 1.06, 1.86, -0.84], r0: 0.085, r1: 0.020, subCount: 2 },
+        { startT: 0.64, p1: [ 0.27, 2.95,  0.30], p2: [ 0.54, 2.83,  0.58], p3: [ 0.76, 2.78,  0.76], r0: 0.075, r1: 0.018, subCount: 3 },
+      ],
+    ];
 
-    // Add blossom cluster anchor at main bough tip
-    blossomAnchors.push({ pos: b.p3, radius: 0.78 });
+    const mainBoughs = seasonalBoughs[seasonIdx];
 
-    // Secondary branches fanning outward & upward from each main bough
-    for (let s = 0; s < b.subCount; s++) {
-      const st = 0.42 + (s / b.subCount) * 0.52;
-      const sp0 = evalCubicBezier(p0, b.p1, b.p2, b.p3, st);
-      const side = (s % 2 === 0 ? 1 : -1);
-      const spreadAng = Math.atan2(b.p3[2], b.p3[0]) + side * (0.55 + rand() * 0.45);
-      const len = 0.75 + rand() * 0.65;
-      const lift = 0.32 + rand() * 0.55;
-      const dx = Math.cos(spreadAng) * len;
-      const dz = Math.sin(spreadAng) * len;
+    for (const b of mainBoughs) {
+      const p0 = evalCubicBezier(trunkP0, trunkP1, trunkP2, trunkP3, b.startT);
+      appendCurvedBranch(pos, norm, col, idx, p0, b.p1, b.p2, b.p3, b.r0, b.r1, 10, 9, false);
 
-      const sp1 = [sp0[0] + dx * 0.35, sp0[1] + lift * 0.55, sp0[2] + dz * 0.35];
-      const sp2 = [sp0[0] + dx * 0.75, sp0[1] + lift * 0.95, sp0[2] + dz * 0.75];
-      const sp3 = [sp0[0] + dx, sp0[1] + lift * 0.85, sp0[2] + dz];
-      appendCurvedBranch(pos, norm, col, idx, sp0, sp1, sp2, sp3, b.r0 * 0.48, 0.018, 6, 6, false);
+      blossomAnchors.push({ pos: b.p3, radius: seasonIdx === 1 ? 0.92 : seasonIdx === 2 ? 0.76 : 0.78 });
 
-      blossomAnchors.push({ pos: sp2, radius: 0.65 + rand() * 0.22 });
-      blossomAnchors.push({ pos: sp3, radius: 0.72 + rand() * 0.25 });
+      for (let s = 0; s < b.subCount; s++) {
+        const st = 0.42 + (s / b.subCount) * 0.52;
+        const sp0 = evalCubicBezier(p0, b.p1, b.p2, b.p3, st);
+        const side = (s % 2 === 0 ? 1 : -1);
+        const spreadAng = Math.atan2(b.p3[2], b.p3[0]) + side * (0.55 + rand() * 0.45);
+        const rLen = rand();
+        const rLift = rand();
 
-      // Fine tertiary twigs + delicate lightweight 4th-level silhouette tips
-      for (let tw = 0; tw < 2; tw++) {
-        const twT = 0.50 + tw * 0.38;
-        const tp0 = evalCubicBezier(sp0, sp1, sp2, sp3, twT);
-        const twAng = spreadAng + (tw === 0 ? 0.65 : -0.65) + (rand() - 0.5) * 0.3;
-        const twLen = 0.45 + rand() * 0.36;
-        const tp3 = [
-          tp0[0] + Math.cos(twAng) * twLen,
-          tp0[1] + 0.16 + rand() * 0.36,
-          tp0[2] + Math.sin(twAng) * twLen,
-        ];
-        const tp1 = [(tp0[0] + tp3[0]) * 0.5, tp0[1] + 0.20, (tp0[2] + tp3[2]) * 0.5];
-        appendCurvedBranch(pos, norm, col, idx, tp0, tp1, tp1, tp3, 0.026, 0.010, 4, 5, false);
-        blossomAnchors.push({ pos: tp3, radius: 0.55 + rand() * 0.25 });
+        let len, lift;
+        if (seasonIdx === 1) {
+          // Summer Zelkova: fuller upward-arching secondary limbs
+          len = (0.78 + rLen * 0.66);
+          lift = (0.48 + rLift * 0.62);
+        } else if (seasonIdx === 2) {
+          // Autumn Maple: wide flat horizontal fan shelves
+          len = (0.78 + rLen * 0.62);
+          lift = (0.06 + rLift * 0.24);
+        } else if (seasonIdx === 3) {
+          // Winter Fir: compact downward-sloping lateral pine boughs staying neatly inside cone
+          const coneScale = Math.max(0.28, 1.0 - (sp0[1] - 0.65) / 4.2);
+          len = (0.42 + rLen * 0.36) * coneScale;
+          lift = (-0.12 + rLift * 0.14);
+        } else {
+          // Spring Sakura
+          len = (0.75 + rLen * 0.65);
+          lift = (0.32 + rLift * 0.55);
+        }
 
-        // Lightweight 4th-level fine twigs (only 3 rings x 4 sides = ~24 tris each, gorgeous in Winter & close-up!)
-        for (let ft = 0; ft < 2; ft++) {
-          const ftT = 0.55 + ft * 0.35;
-          const fp0 = evalCubicBezier(tp0, tp1, tp1, tp3, ftT);
-          const ftAng = twAng + (ft === 0 ? 0.72 : -0.68) + (rand() - 0.5) * 0.35;
-          const ftLen = 0.24 + rand() * 0.22;
-          const fp3 = [
-            fp0[0] + Math.cos(ftAng) * ftLen,
-            fp0[1] + 0.08 + rand() * 0.22,
-            fp0[2] + Math.sin(ftAng) * ftLen,
+        const dx = Math.cos(spreadAng) * len;
+        const dz = Math.sin(spreadAng) * len;
+        const sp1 = [sp0[0] + dx * 0.35, sp0[1] + lift * 0.55, sp0[2] + dz * 0.35];
+        const sp2 = [sp0[0] + dx * 0.75, sp0[1] + lift * 0.95, sp0[2] + dz * 0.75];
+        const sp3 = [sp0[0] + dx, sp0[1] + lift * 0.85, sp0[2] + dz];
+        appendCurvedBranch(pos, norm, col, idx, sp0, sp1, sp2, sp3, b.r0 * 0.48, 0.018, 6, 6, false);
+
+        const rA1 = rand();
+        const rA2 = rand();
+        blossomAnchors.push({ pos: sp2, radius: (seasonIdx === 1 ? 0.74 : 0.65) + rA1 * 0.22 });
+        blossomAnchors.push({ pos: sp3, radius: (seasonIdx === 1 ? 0.80 : 0.72) + rA2 * 0.25 });
+
+        for (let tw = 0; tw < 2; tw++) {
+          const twT = 0.50 + tw * 0.38;
+          const tp0 = evalCubicBezier(sp0, sp1, sp2, sp3, twT);
+          const twAng = spreadAng + (tw === 0 ? 0.65 : -0.65) + (rand() - 0.5) * 0.3;
+          const rTwLen = rand();
+          const rTwLift = rand();
+          const twScale = seasonIdx === 3 ? Math.max(0.25, 0.65 * (1.0 - (tp0[1] - 0.65) / 4.2)) : 1.0;
+          const twLen = (0.45 + rTwLen * 0.36) * twScale;
+          const twLift = seasonIdx === 2
+            ? 0.04 + rTwLift * 0.14
+            : seasonIdx === 3
+              ? -0.04 + rTwLift * 0.10
+              : (seasonIdx === 1 ? 0.26 : 0.16) + rTwLift * 0.36;
+          const tp3 = [
+            tp0[0] + Math.cos(twAng) * twLen,
+            tp0[1] + twLift,
+            tp0[2] + Math.sin(twAng) * twLen,
           ];
-          const fp1 = [(fp0[0] + fp3[0]) * 0.5, fp0[1] + 0.10, (fp0[2] + fp3[2]) * 0.5];
-          appendCurvedBranch(pos, norm, col, idx, fp0, fp1, fp1, fp3, 0.011, 0.004, 3, 4, false);
+          const tp1 = [(tp0[0] + tp3[0]) * 0.5, tp0[1] + twLift * 0.65, (tp0[2] + tp3[2]) * 0.5];
+          appendCurvedBranch(pos, norm, col, idx, tp0, tp1, tp1, tp3, 0.026, 0.010, 4, 5, false);
+          blossomAnchors.push({ pos: tp3, radius: (seasonIdx === 1 ? 0.64 : 0.55) + rand() * 0.25 });
+
+          for (let ft = 0; ft < 2; ft++) {
+            const ftT = 0.55 + ft * 0.35;
+            const fp0 = evalCubicBezier(tp0, tp1, tp1, tp3, ftT);
+            const ftAng = twAng + (ft === 0 ? 0.72 : -0.68) + (rand() - 0.5) * 0.35;
+            const rFtLen = rand();
+            const rFtLift = rand();
+            const ftLen = (0.24 + rFtLen * 0.22) * twScale;
+            const ftLift = seasonIdx === 2
+              ? 0.02 + rFtLift * 0.08
+              : seasonIdx === 3
+                ? -0.02 + rFtLift * 0.06
+                : 0.08 + rFtLift * 0.22;
+            const fp3 = [
+              fp0[0] + Math.cos(ftAng) * ftLen,
+              fp0[1] + ftLift,
+              fp0[2] + Math.sin(ftAng) * ftLen,
+            ];
+            const fp1 = [(fp0[0] + fp3[0]) * 0.5, fp0[1] + ftLift * 0.5, (fp0[2] + fp3[2]) * 0.5];
+            appendCurvedBranch(pos, norm, col, idx, fp0, fp1, fp1, fp3, 0.011, 0.004, 3, 4, false);
+          }
         }
       }
     }
-  }
 
-  // Add a few extra lush canopy dome anchors to give the sakura tree a classic full painterly silhouette
-  const extraCrownAnchors = [
-    [ 0.0,  3.95,  0.0,  0.88],
-    [ 0.85, 3.65,  0.25, 0.82],
-    [-0.95, 3.72,  0.15, 0.85],
-    [ 1.65, 3.05, -0.15, 0.78],
-    [-1.78, 3.18, -0.10, 0.80],
-    [ 2.55, 2.55,  0.15, 0.74],
-    [-2.62, 2.75, -0.15, 0.74],
-    [ 0.25, 3.20, -1.15, 0.76],
-    [-0.45, 3.35,  0.95, 0.78],
-    [ 1.35, 2.35, -0.95, 0.68],
-    [-1.42, 2.50, -0.88, 0.68],
-  ];
-  for (const [x, y, z, r] of extraCrownAnchors) {
-    blossomAnchors.push({ pos: [x, y, z], radius: r });
-  }
+    // Extra crown dome anchors (same count = 11 per season so foliage sprig count matches 1-to-1!)
+    const extraAnchorsBySeason = [
+      // Spring Sakura umbrella
+      [
+        [ 0.0,  3.95,  0.0,  0.88], [ 0.85, 3.65,  0.25, 0.82], [-0.95, 3.72,  0.15, 0.85],
+        [ 1.65, 3.05, -0.15, 0.78], [-1.78, 3.18, -0.10, 0.80], [ 2.55, 2.55,  0.15, 0.74],
+        [-2.62, 2.75, -0.15, 0.74], [ 0.25, 3.20, -1.15, 0.76], [-0.45, 3.35,  0.95, 0.78],
+        [ 1.35, 2.35, -0.95, 0.68], [-1.42, 2.50, -0.88, 0.68],
+      ],
+      // Summer Zelkova tall grand lush dome
+      [
+        [ 0.0,  4.85,  0.0,  1.05], [ 0.95, 4.55,  0.28, 0.96], [-1.05, 4.60,  0.18, 0.98],
+        [ 1.82, 4.05, -0.14, 0.92], [-1.92, 4.12, -0.12, 0.92], [ 2.48, 3.45,  0.18, 0.86],
+        [-2.52, 3.55, -0.18, 0.86], [ 0.22, 4.18, -1.35, 0.90], [-0.38, 4.28,  1.25, 0.92],
+        [ 1.48, 3.32, -1.18, 0.82], [-1.52, 3.42, -1.12, 0.82],
+      ],
+      // Autumn Japanese Maple sculptural multi-tier pads
+      [
+        [ 0.20, 3.72, -0.10, 0.82], [ 1.15, 3.42,  0.18, 0.78], [-1.18, 3.30,  0.35, 0.80],
+        [ 2.15, 2.42,  0.22, 0.76], [-2.25, 2.52, -0.18, 0.78], [ 2.82, 1.78,  0.28, 0.74],
+        [-2.72, 2.38, -0.25, 0.74], [ 0.28, 2.72, -1.35, 0.76], [-0.62, 3.05,  1.15, 0.78],
+        [ 1.78, 1.45, -1.18, 0.68], [-1.32, 2.08, -1.55, 0.72],
+      ],
+      // Winter placeholder (Winter sprigs are placed directly along the crisp conical fir surface below!)
+      [
+        [0, 4.5, 0, 0.3], [0, 4.0, 0, 0.45], [0, 3.5, 0, 0.6], [0, 3.0, 0, 0.75],
+        [0, 2.5, 0, 0.9], [0, 2.1, 0, 1.0],  [0, 1.7, 0, 1.1], [0, 1.4, 0, 1.2],
+        [0, 1.1, 0, 1.3], [0, 0.9, 0, 1.35], [0, 0.75, 0, 1.4],
+      ],
+    ];
+    for (const [x, y, z, r] of extraAnchorsBySeason[seasonIdx]) {
+      blossomAnchors.push({ pos: [x, y, z], radius: r });
+    }
 
-  // 3. Populate every branch anchor with 100% pure layered 5-petal sakura blossom sprigs (~5,800 sprigs!)
-  // Inner core sprigs are deeper rose-pink for lush natural canopy volume; outer sprigs glow pastel-to-white pink
+    return { pos, norm, col, idx, blossomAnchors };
+  };
+
+  const skel0 = buildSeasonSkeleton(0);
+  const skel1 = buildSeasonSkeleton(1);
+  const skel2 = buildSeasonSkeleton(2);
+  const skel3 = buildSeasonSkeleton(3);
+
+  // 3. Generate synchronized 4-season foliage sprig target positions (~5,800 sprigs)
+  const rand = createRNG(20260499);
   const palette = [
-    [0.92, 0.34, 0.60], // deep rose-pink inner shade
-    [1.00, 0.54, 0.75], // vibrant sakura pink
-    [1.00, 0.74, 0.86], // pastel soft pink
-    [1.00, 0.90, 0.95], // luminous white-pink
+    [0.92, 0.34, 0.60],
+    [1.00, 0.54, 0.75],
+    [1.00, 0.74, 0.86],
+    [1.00, 0.90, 0.95],
   ];
 
-  const sprigPosSize = [];
+  const sprigPos0 = [];
+  const sprigPos1 = [];
+  const sprigPos2 = [];
+  const sprigPos3 = [];
   const sprigColorRot = [];
 
-  for (let i = 0; i < blossomAnchors.length; i++) {
-    const a = blossomAnchors[i];
+  const anchorCount = skel0.blossomAnchors.length;
+  for (let i = 0; i < anchorCount; i++) {
+    const a0 = skel0.blossomAnchors[i];
+    const a1 = skel1.blossomAnchors[i];
+    const a2 = skel2.blossomAnchors[i];
     const sprigCount = 118 + (i % 22);
+
     for (let s = 0; s < sprigCount; s++) {
       const theta = rand() * Math.PI * 2;
       const u = rand() * 2 - 1;
-      // Fill both the dense core (r=0.05..0.5) and lacy outer crown (r=0.5..1.1) with pure sprigs
       const radialFrac = Math.pow(rand(), 0.58);
-      const shellR = (0.06 + radialFrac * 1.04) * a.radius;
       const radXY = Math.sqrt(Math.max(0, 1 - u * u));
+      const sizeRand = rand();
+      const shadeRand = rand();
+      const rotSeed = rand();
 
-      const sx = a.pos[0] + radXY * Math.cos(theta) * shellR * 1.12;
-      const sy = a.pos[1] + u * shellR * 0.74;
-      const sz = a.pos[2] + radXY * Math.sin(theta) * shellR * 1.08;
+      // Season 0: Spring Sakura cloud
+      const shell0 = (0.06 + radialFrac * 1.04) * a0.radius;
+      const sx0 = a0.pos[0] + radXY * Math.cos(theta) * shell0 * 1.12;
+      const sy0 = a0.pos[1] + u * shell0 * 0.74;
+      const sz0 = a0.pos[2] + radXY * Math.sin(theta) * shell0 * 1.08;
+      const szSize0 = (0.145 + sizeRand * 0.15) * (radialFrac < 0.42 ? 1.12 : 0.96);
 
-      const sprigSize = (0.145 + rand() * 0.15) * (radialFrac < 0.42 ? 1.12 : 0.96);
-      const heightRatio = Math.max(0, Math.min(1, (sy - 1.5) / 2.8));
-      const depthShade = 0.35 * radialFrac + 0.45 * heightRatio + 0.35 * rand();
+      // Season 1: Summer Zelkova grand lush dome
+      const shell1 = (0.08 + radialFrac * 1.08) * a1.radius;
+      const sx1 = a1.pos[0] + radXY * Math.cos(theta) * shell1 * 1.14;
+      const sy1 = a1.pos[1] + u * shell1 * 0.86;
+      const sz1 = a1.pos[2] + radXY * Math.sin(theta) * shell1 * 1.12;
+      const szSize1 = (0.140 + sizeRand * 0.145) * (radialFrac < 0.42 ? 1.10 : 0.96);
+
+      // Season 2: Autumn Maple crisp flattened layered horizontal pads
+      const shell2 = (0.08 + radialFrac * 1.05) * a2.radius;
+      const sx2 = a2.pos[0] + radXY * Math.cos(theta) * shell2 * 1.24;
+      const sy2 = a2.pos[1] + u * shell2 * 0.42;
+      const sz2 = a2.pos[2] + radXY * Math.sin(theta) * shell2 * 1.20;
+      const szSize2 = (0.138 + sizeRand * 0.142) * (radialFrac < 0.42 ? 1.08 : 0.96);
+
+      // Season 3: Winter Conical Christmas Fir!
+      // Match azimuth to Autumn/Spring sprig direction so leaves sweep smoothly into the cone without chaotic crossing!
+      const srcAngle = Math.atan2(sz2, sx2) + (rotSeed - 0.5) * 0.45;
+      // Distribute heights cleanly across the cone weighted toward wider lower tiers (sqrt distribution = uniform surface density!)
+      const hRaw = 1.0 - Math.sqrt(Math.max(0.0004, (i * 0.6180339 + s * 0.381966 + rotSeed) % 1.0));
+      // Blend slightly with source height so upper canopy sprigs glide toward the spire while lower ones form the skirt
+      const srcHFrac = Math.max(0, Math.min(1, (sy2 - 1.2) / 2.8));
+      const coneHFrac = Math.max(0.0, Math.min(0.995, hRaw * 0.72 + srcHFrac * 0.28));
+      const sy3 = 0.68 + coneHFrac * 4.00;
+      const maxConeR = christmasConeRadius(sy3, srcAngle);
+      // Fill dense outer pine shell + inner evergreen volume so cone reads solid & lush from 360°
+      const coneRadial = (0.34 + 0.66 * Math.pow(radialFrac, 0.62)) * maxConeR;
+      const sx3 = Math.cos(srcAngle) * coneRadial;
+      const sz3 = Math.sin(srcAngle) * coneRadial;
+      // Slightly fuller pine bough cards near lower tiers, fine crisp tip needles near the spire
+      const szSize3 = (0.125 + sizeRand * 0.115) * (0.58 + 0.58 * (1.0 - coneHFrac));
+
+      const heightRatio = Math.max(0, Math.min(1, (sy0 - 1.5) / 2.8));
+      const depthShade = 0.35 * radialFrac + 0.45 * heightRatio + 0.35 * shadeRand;
       const colorIdx = Math.min(palette.length - 1, Math.floor(depthShade * palette.length));
       const sc = palette[colorIdx];
 
-      sprigPosSize.push(sx, sy, sz, sprigSize);
-      sprigColorRot.push(sc[0], sc[1], sc[2], rand());
+      sprigPos0.push(sx0, sy0, sz0, szSize0);
+      sprigPos1.push(sx1, sy1, sz1, szSize1);
+      sprigPos2.push(sx2, sy2, sz2, szSize2);
+      sprigPos3.push(sx3, sy3, sz3, szSize3);
+      sprigColorRot.push(sc[0], sc[1], sc[2], rotSeed);
     }
   }
 
   return {
-    positions: new Float32Array(pos),
-    normals: new Float32Array(norm),
-    colors: new Float32Array(col),
-    indices: new Uint32Array(idx),
+    positions0: new Float32Array(skel0.pos),
+    positions1: new Float32Array(skel1.pos),
+    positions2: new Float32Array(skel2.pos),
+    positions3: new Float32Array(skel3.pos),
+    normals0: new Float32Array(skel0.norm),
+    normals1: new Float32Array(skel1.norm),
+    normals2: new Float32Array(skel2.norm),
+    normals3: new Float32Array(skel3.norm),
+    colors: new Float32Array(skel0.col),
+    indices: new Uint32Array(skel0.idx),
     blossomSprigs: {
       corners: new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]),
       indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
-      instPosSize: new Float32Array(sprigPosSize),
+      instPosSize0: new Float32Array(sprigPos0),
+      instPosSize1: new Float32Array(sprigPos1),
+      instPosSize2: new Float32Array(sprigPos2),
+      instPosSize3: new Float32Array(sprigPos3),
       instColorRot: new Float32Array(sprigColorRot),
-      count: sprigPosSize.length / 4,
+      count: sprigPos0.length / 4,
     },
   };
 }
@@ -821,9 +951,9 @@ export function createParticleLightMapData(gridSize = 32) {
 // 5. Seasonal Ground Details: Spring/Autumn 3D Flowers, Piled Autumn Leaves,
 //    and Sculpted 3D Winter Snowman
 // ---------------------------------------------------------------------------
-// Positioned cleanly on screen-right foreground/midground beside the tree
-export const SNOWMAN_POS = [-2.25, -1.55];
-export const SNOWMAN_YAW = Math.PI - 0.26;
+// Positioned cleanly on screen-right foreground/midground beside the conical Christmas tree skirt
+export const SNOWMAN_POS = [-2.65, -1.68];
+export const SNOWMAN_YAW = Math.PI - 0.30;
 
 // Lightweight 3D flower geometry (16 triangles total):
 // - Gently curved tapered stem + 2 angled basal leaves (partType = 0)
@@ -1402,4 +1532,192 @@ export function createSnowmanData() {
     indices: new Uint16Array(idx),
   };
 }
+
+// ---------------------------------------------------------------------------
+// 7. Winter Christmas Tree Classic Decorations:
+//    - 58 Glossy 3D Ornaments (Ruby Crimson, Burnished Gold, Pearlescent Champagne)
+//    - Sculpted 3D Faceted Golden Star Topper
+//    - 240 Warm Twinkling Spiral Fairy Lights
+// ---------------------------------------------------------------------------
+export function createChristmasDecorData() {
+  const rand = createRNG(12252026);
+  const pos = [];
+  const norm = [];
+  const centerStage = []; // (cx, cy, cz, stageStart)
+  const matColor = [];    // (matId: 0=ruby, 1=gold, 2=champagne, 3=cap-gold, 4=star-gold)
+  const idx = [];
+
+  const appendBauble = (cx, cy, cz, radius, stageStart, matId) => {
+    const latSegs = 8;
+    const lonSegs = 12;
+    const base = pos.length / 3;
+    for (let lat = 0; lat <= latSegs; lat++) {
+      const phi = (lat / latSegs) * Math.PI;
+      const sp = Math.sin(phi), cp = Math.cos(phi);
+      for (let lon = 0; lon <= lonSegs; lon++) {
+        const theta = (lon / lonSegs) * Math.PI * 2;
+        const nx = sp * Math.cos(theta);
+        const ny = cp;
+        const nz = sp * Math.sin(theta);
+        pos.push(cx + nx * radius, cy + ny * radius, cz + nz * radius);
+        norm.push(nx, ny, nz);
+        centerStage.push(cx, cy, cz, stageStart);
+        matColor.push(matId);
+      }
+    }
+    const stride = lonSegs + 1;
+    for (let lat = 0; lat < latSegs; lat++) {
+      for (let lon = 0; lon < lonSegs; lon++) {
+        const a = base + lat * stride + lon;
+        const b = a + 1;
+        const c = a + stride;
+        const d = c + 1;
+        idx.push(a, b, c,  b, d, c);
+      }
+    }
+
+    // Tiny golden ornament cap atop the bauble
+    const capY0 = cy + radius * 0.88;
+    const capY1 = cy + radius * 1.18;
+    const capR = radius * 0.28;
+    const capSegs = 6;
+    const cBase = pos.length / 3;
+    for (let ring = 0; ring <= 1; ring++) {
+      const y = ring === 0 ? capY0 : capY1;
+      for (let i = 0; i <= capSegs; i++) {
+        const a = (i / capSegs) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        pos.push(cx + ca * capR, y, cz + sa * capR);
+        norm.push(ca, 0.2, sa);
+        centerStage.push(cx, cy, cz, stageStart);
+        matColor.push(3.0);
+      }
+    }
+    const cStride = capSegs + 1;
+    for (let i = 0; i < capSegs; i++) {
+      const a = cBase + i;
+      const b = a + 1;
+      const c = a + cStride;
+      const d = c + 1;
+      idx.push(a, c, b,  b, c, d);
+    }
+  };
+
+  // Spiral 58 classic glossy baubles evenly around the conical pine tree (bottom -> upper tiers)
+  const baubleCount = 58;
+  const goldenAng = 2.39996323;
+  for (let i = 0; i < baubleCount; i++) {
+    // Weighted toward wider lower tiers so visual density stays balanced top-to-bottom
+    const u = i / (baubleCount - 1);
+    const hFrac = 0.08 + (1.0 - Math.sqrt(1.0 - u * 0.92)) * 0.80;
+    const y = 0.68 + hFrac * 4.00;
+    const theta = i * goldenAng + (rand() - 0.5) * 0.28;
+    const r = christmasConeRadius(y, theta) * (1.06 + rand() * 0.04) + 0.09;
+    const cx = Math.cos(theta) * r;
+    const cz = Math.sin(theta) * r;
+    const radius = (0.082 + rand() * 0.026) * (0.78 + 0.34 * (1.0 - hFrac));
+    // Stagger emergence smoothly bottom-to-top across _Seasons.w [0.58 -> 0.86]
+    const stageStart = 0.58 + hFrac * 0.20 + rand() * 0.04;
+    // Classic palette distribution: ~44% ruby crimson, ~34% burnished gold, ~22% champagne pearl
+    const matPick = i % 9;
+    const matId = matPick < 4 ? 0.0 : matPick < 7 ? 1.0 : 2.0;
+    appendBauble(cx, y, cz, radius, stageStart, matId);
+  }
+
+  // Sculpted 3D faceted 5-pointed golden star topper perched at the Christmas tree peak!
+  const starY = 4.92;
+  const starStage = 0.72;
+  const outerR = 0.34;
+  const innerR = 0.135;
+  const halfDepth = 0.095;
+  const starPts = [];
+  for (let i = 0; i < 10; i++) {
+    const a = Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? outerR : innerR;
+    starPts.push([Math.cos(a) * r, starY + Math.sin(a) * r, 0.0]);
+  }
+  const addStarTri = (a, b, c) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    const base = pos.length / 3;
+    for (const p of [a, b, c]) {
+      pos.push(p[0], p[1], p[2]);
+      norm.push(nx, ny, nz);
+      centerStage.push(0.0, starY, 0.0, starStage);
+      matColor.push(4.0);
+    }
+    idx.push(base, base + 1, base + 2);
+  };
+  const frontApex = [0.0, starY, halfDepth];
+  const backApex = [0.0, starY, -halfDepth];
+  for (let i = 0; i < 10; i++) {
+    const pA = starPts[i];
+    const pB = starPts[(i + 1) % 10];
+    addStarTri(frontApex, pA, pB);
+    addStarTri(backApex, pB, pA);
+  }
+
+  return {
+    positions: new Float32Array(pos),
+    normals: new Float32Array(norm),
+    centerStage: new Float32Array(centerStage),
+    matIds: new Float32Array(matColor),
+    indices: new Uint16Array(idx),
+  };
+}
+
+// 240 warm twinkling fairy light bulbs draped in graceful spiral garlands around the Christmas tree
+export function createChristmasLightsData(count = 240) {
+  const rand = createRNG(12240025);
+  const instPosSize = new Float32Array(count * 4); // (x, y, z, bulbSize)
+  const instMeta = new Float32Array(count * 4);    // (stageStart, phase, colorVariant, heightFrac)
+
+  const turns = 6.2;
+  let p = 0;
+  let m = 0;
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1);
+    // Slightly denser toward the broader bottom tiers
+    const hFrac = 0.04 + (1.0 - Math.sqrt(1.0 - t * 0.94)) * 0.91;
+    const baseY = 0.68 + hFrac * 4.00;
+    const theta = t * Math.PI * 2 * turns + (rand() - 0.5) * 0.14;
+    // Gentle garland drape catenary wave between pine boughs
+    const swagDip = Math.sin(theta * 5.0) * 0.065 * (1.0 - hFrac * 0.5);
+    const y = baseY + swagDip;
+    const r = christmasConeRadius(y, theta) * (1.08 + rand() * 0.03) + 0.11;
+
+    const x = Math.cos(theta) * r;
+    const z = Math.sin(theta) * r;
+    const size = (0.062 + rand() * 0.028) * (0.78 + 0.30 * (1.0 - hFrac));
+
+    // Bottom-to-top magical lighting cascade across _Seasons.w [0.55 -> 0.86]
+    const stageStart = 0.55 + hFrac * 0.22 + rand() * 0.04;
+    const phase = rand() * Math.PI * 2;
+    const colorVariant = rand();
+
+    instPosSize[p++] = x;
+    instPosSize[p++] = y;
+    instPosSize[p++] = z;
+    instPosSize[p++] = size;
+
+    instMeta[m++] = stageStart;
+    instMeta[m++] = phase;
+    instMeta[m++] = colorVariant;
+    instMeta[m++] = hFrac;
+  }
+
+  return {
+    corners: new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]),
+    indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
+    instPosSize,
+    instMeta,
+    count,
+  };
+}
+
 
