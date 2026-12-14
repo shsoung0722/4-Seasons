@@ -4,6 +4,7 @@ import {
   mat4Perspective,
   mat4LookAt,
   mat4Invert,
+  mat4FromTRS,
   unprojectRay,
 } from './math.js';
 import {
@@ -15,6 +16,12 @@ import {
   TERRAIN_FRAG,
   GRASS_VERT,
   GRASS_FRAG,
+  FLOWER_VERT,
+  FLOWER_FRAG,
+  FALLEN_LEAF_VERT,
+  FALLEN_LEAF_FRAG,
+  SNOWMAN_VERT,
+  SNOWMAN_FRAG,
   TREE_VERT,
   TREE_FRAG,
   BLOSSOM_VERT,
@@ -27,11 +34,13 @@ import {
   PARTICLE_LIGHTMAP_FRAG,
   BLOOM_VERT,
   makeBloomFrag,
-} from './shaders.js?v=6';
+} from './shaders.js?v=7';
 import {
   TERRAIN_SCALE,
   TERRAIN_OFFSET_Y,
   TERRAIN_OFFSET_Z,
+  SNOWMAN_POS,
+  SNOWMAN_YAW,
   generateTerrainMaps,
   sampleTerrainWorldY,
   createFullscreenTriangleData,
@@ -40,11 +49,16 @@ import {
   createCherryBlossomTreeData,
   createGrassBladeGeometryData,
   createGrassInstancesData,
+  createFlowerGeometryData,
+  createFlowerInstancesData,
+  createFallenLeafGeometryData,
+  createFallenLeafInstancesData,
+  createSnowmanData,
   createGlowQuadData,
   generateGlowTextureData,
   createParticleRenderData,
   createParticleLightMapData,
-} from './proceduralAssets.js?v=6';
+} from './proceduralAssets.js?v=7';
 
 export const SEASON_NAMES = ['spring', 'summer', 'autumn', 'winter'];
 
@@ -176,9 +190,10 @@ const ORBIT_LIMITS = {
 };
 
 export class ParticleSceneEngine {
-  constructor(canvas, { onSeasonChange = null } = {}) {
+  constructor(canvas, { onSeasonChange = null, onSeasonProgress = null } = {}) {
     this.canvas = canvas;
     this.onSeasonChange = onSeasonChange;
+    this.onSeasonProgress = onSeasonProgress;
 
     const gl = canvas.getContext('webgl2', {
       alpha: false,
@@ -223,15 +238,18 @@ export class ParticleSceneEngine {
       rushTarget: 0,
     };
 
-    // Smooth Day/Night & 4-Season morphing state
+    // Continuous Day/Night & 4-Season time-flow state
+    // seasonPos flows continuously across 0 (Spring) -> 1 (Summer) -> 2 (Autumn) -> 3 (Winter) -> 4 (Spring)
     this.dayAmount = 0.0;
     this.activeSeasonIndex = 0; // 0=spring, 1=summer, 2=autumn, 3=winter
+    this.seasonPos = 0.0;
+    this.targetSeasonPos = 0.0;
+    this.seasonEaseSpeed = 3.2;
     this.seasons = new Float32Array([1, 0, 0, 0]);
-    this.targetSeasons = new Float32Array([1, 0, 0, 0]);
     this.transitionTimer = 0;
     this.transitionDuration = 1.8;
-    this.autoSeasonElapsed = 0;
-    this.autoSeasonInterval = 12.0;
+    this.transitionWindPulse = 0;
+    this.scrollWindPulse = 0;
 
     // Reusable color scratch buffers
     this._lightColor = new Float32Array(3);
@@ -305,6 +323,9 @@ export class ParticleSceneEngine {
       sky: createProgram(gl, SKY_VERT, SKY_FRAG, { aPos: 0 }),
       terrain: createProgram(gl, TERRAIN_VERT, TERRAIN_FRAG, { aPos: 0, aUV0: 1 }),
       grass: createProgram(gl, GRASS_VERT, GRASS_FRAG, { aPos: 0, aInstancePos: 1, aInstanceMeta: 2 }),
+      flowers: createProgram(gl, FLOWER_VERT, FLOWER_FRAG, { aPos: 0, aUVType: 1, aInstancePos: 2, aInstanceMeta: 3 }),
+      fallenLeaves: createProgram(gl, FALLEN_LEAF_VERT, FALLEN_LEAF_FRAG, { aPos: 0, aUV: 1, aInstancePos: 2, aInstanceMeta: 3 }),
+      snowman: createProgram(gl, SNOWMAN_VERT, SNOWMAN_FRAG, { aPos: 0, aNormal: 1, aPartMeta: 2 }),
       tree: createProgram(gl, TREE_VERT, TREE_FRAG, { aPos: 0, aNormal: 1, aColor: 2 }),
       blossoms: createProgram(gl, BLOSSOM_VERT, BLOSSOM_FRAG, { aCorner: 0, aInstPosSize: 1, aInstColorRot: 2 }),
       glow: createProgram(gl, GLOW_VERT, GLOW_FRAG, { aPos: 0, aUV0: 2 }),
@@ -326,6 +347,25 @@ export class ParticleSceneEngine {
     ]);
     this.focusTarget = [0, groundY + 2.15, 0];
     this.crownLightPos = [0, groundY + 2.65, 0];
+
+    const snowmanGroundY = sampleTerrainWorldY(
+      this.terrainHeights,
+      this.terrainMapSize,
+      SNOWMAN_POS[0],
+      SNOWMAN_POS[1]
+    );
+    const snowmanScale = 0.78;
+    this.snowmanWorld = mat4FromTRS(
+      SNOWMAN_POS[0],
+      snowmanGroundY - 0.10,
+      SNOWMAN_POS[1],
+      0,
+      SNOWMAN_YAW,
+      0,
+      snowmanScale,
+      snowmanScale,
+      snowmanScale
+    );
   }
 
   _createVAO(attribs, indices = null) {
@@ -381,6 +421,45 @@ export class ParticleSceneEngine {
       { loc: 2, size: 4, data: grassInst.instMeta, divisor: 1 },
     ], grassBlade.indices);
     this.grassInstanceCount = grassInst.count;
+
+    // Spring & Autumn instanced 3D wildflowers (lightweight 16-tri blossom + stem)
+    const flowerGeo = createFlowerGeometryData();
+    const springFlowerInst = createFlowerInstancesData(1450, 'spring');
+    this.springFlowerMesh = this._createVAO([
+      { loc: 0, size: 3, data: flowerGeo.positions },
+      { loc: 1, size: 3, data: flowerGeo.uvType },
+      { loc: 2, size: 4, data: springFlowerInst.instPos, divisor: 1 },
+      { loc: 3, size: 4, data: springFlowerInst.instMeta, divisor: 1 },
+    ], flowerGeo.indices);
+    this.springFlowerCount = springFlowerInst.count;
+
+    const autumnFlowerInst = createFlowerInstancesData(1150, 'autumn');
+    this.autumnFlowerMesh = this._createVAO([
+      { loc: 0, size: 3, data: flowerGeo.positions },
+      { loc: 1, size: 3, data: flowerGeo.uvType },
+      { loc: 2, size: 4, data: autumnFlowerInst.instPos, divisor: 1 },
+      { loc: 3, size: 4, data: autumnFlowerInst.instMeta, divisor: 1 },
+    ], flowerGeo.indices);
+    this.autumnFlowerCount = autumnFlowerInst.count;
+
+    // Piled & scattered 3D fallen autumn leaves
+    const leafGeo = createFallenLeafGeometryData();
+    const leafInst = createFallenLeafInstancesData(3600);
+    this.fallenLeafMesh = this._createVAO([
+      { loc: 0, size: 3, data: leafGeo.positions },
+      { loc: 1, size: 2, data: leafGeo.uvs },
+      { loc: 2, size: 4, data: leafInst.instPos, divisor: 1 },
+      { loc: 3, size: 4, data: leafInst.instMeta, divisor: 1 },
+    ], leafGeo.indices);
+    this.fallenLeafCount = leafInst.count;
+
+    // Sculpted 3D Winter Snowman
+    const snowman = createSnowmanData();
+    this.snowmanMesh = this._createVAO([
+      { loc: 0, size: 3, data: snowman.positions },
+      { loc: 1, size: 3, data: snowman.normals },
+      { loc: 2, size: 4, data: snowman.partMeta },
+    ], snowman.indices);
 
     const tree = createCherryBlossomTreeData();
     this.treeMesh = this._createVAO([
@@ -561,17 +640,27 @@ export class ParticleSceneEngine {
 
   setSeason(index, { notify = false } = {}) {
     const clamped = ((index % 4) + 4) % 4;
-    if (clamped !== this.activeSeasonIndex) {
-      this.activeSeasonIndex = clamped;
-      this.targetSeasons.fill(0);
-      this.targetSeasons[clamped] = 1;
-      // Trigger a poetic seasonal transition breeze sweeping across grass & foliage
+    const curMod = ((this.targetSeasonPos % 4) + 4) % 4;
+    let diff = clamped - curMod;
+    if (diff > 2) diff -= 4;
+    if (diff < -2) diff += 4;
+    // When jumping across two seasons (e.g. Spring -> Autumn), glide forward through the season in between
+    if (Math.abs(diff + 2) < 1e-4) diff = 2;
+
+    if (Math.abs(diff) > 1e-4 || clamped !== this.activeSeasonIndex) {
+      this.targetSeasonPos += diff;
+      this.seasonEaseSpeed = 2.45;
       this.transitionTimer = this.transitionDuration;
-      this.autoSeasonElapsed = 0;
-      if (notify && this.onSeasonChange) {
+      if (notify && clamped !== this.activeSeasonIndex && this.onSeasonChange) {
+        this.activeSeasonIndex = clamped;
         this.onSeasonChange(clamped);
       }
     }
+  }
+
+  scrollSeasonBy(deltaSeasons) {
+    this.targetSeasonPos += deltaSeasons;
+    this.seasonEaseSpeed = 4.6;
   }
 
   triggerReset() {
@@ -602,24 +691,37 @@ export class ParticleSceneEngine {
       this.orbit.targetAzimuth += dt * 0.14;
     }
 
-    // Optional automatic 4-season cycling
+    // Optional continuous automatic 4-season time drift (~44s full year)
     if (this.params.autoSeason) {
-      this.autoSeasonElapsed += dt;
-      if (this.autoSeasonElapsed >= this.autoSeasonInterval) {
-        this.autoSeasonElapsed = 0;
-        this.setSeason((this.activeSeasonIndex + 1) % 4, { notify: true });
-      }
+      this.targetSeasonPos += dt * 0.09;
+      this.seasonEaseSpeed = 3.2;
     }
 
-    // Smooth ~1.8s 4-season weight morphing + bell-curve transition breeze pulse
-    const seasonEase = 1 - Math.exp(-dt * 2.5);
-    let sum = 0;
-    for (let i = 0; i < 4; i++) {
-      this.seasons[i] += (this.targetSeasons[i] - this.seasons[i]) * seasonEase;
-      sum += this.seasons[i];
+    // Smooth continuous seasonal flow (Spring 0 -> Summer 1 -> Autumn 2 -> Winter 3 -> Spring 4)
+    const prevSeasonPos = this.seasonPos;
+    const seasonEase = 1 - Math.exp(-dt * this.seasonEaseSpeed);
+    this.seasonPos += (this.targetSeasonPos - this.seasonPos) * seasonEase;
+    const seasonSpeed = Math.abs(this.seasonPos - prevSeasonPos) / Math.max(dt, 0.001);
+
+    const cycle = ((this.seasonPos % 4) + 4) % 4;
+    const idxA = Math.floor(cycle) % 4;
+    const idxB = (idxA + 1) % 4;
+    const frac = cycle - Math.floor(cycle);
+    // Blend linear + cubic smoothstep: instant tactile wheel response with graceful poise near season peaks
+    const smoothFrac = frac * 0.42 + (frac * frac * (3 - 2 * frac)) * 0.58;
+    this.seasons.fill(0);
+    this.seasons[idxA] = 1 - smoothFrac;
+    this.seasons[idxB] = smoothFrac;
+
+    const nearestSeason = Math.round(cycle) % 4;
+    if (nearestSeason !== this.activeSeasonIndex) {
+      this.activeSeasonIndex = nearestSeason;
+      if (this.onSeasonChange) {
+        this.onSeasonChange(nearestSeason);
+      }
     }
-    if (sum > 0) {
-      for (let i = 0; i < 4; i++) this.seasons[i] /= sum;
+    if (this.onSeasonProgress) {
+      this.onSeasonProgress(cycle, this.seasons);
     }
 
     if (this.transitionTimer > 0) {
@@ -627,6 +729,10 @@ export class ParticleSceneEngine {
     }
     const transProgress = 1 - this.transitionTimer / this.transitionDuration;
     this.transitionWindPulse = this.transitionTimer > 0 ? Math.sin(transProgress * Math.PI) * 1.15 : 0;
+
+    // Gentle wind pulse stirred by scrolling through seasonal time
+    const scrollWindGoal = Math.min(1.15, seasonSpeed * 0.68);
+    this.scrollWindPulse += (scrollWindGoal - this.scrollWindPulse) * (1 - Math.exp(-dt * 5.2));
 
     // Smooth camera orbit & zoom damping
     const orbitEase = 1 - Math.exp(-dt * 8.5);
@@ -735,7 +841,7 @@ export class ParticleSceneEngine {
     this.frame += 1;
     this._updateCameraAndPointer(dt);
 
-    const effectiveWind = this.params.windStrength + this.transitionWindPulse;
+    const effectiveWind = this.params.windStrength + Math.max(this.transitionWindPulse, this.scrollWindPulse);
     const lightCol = blendSeasonVec3(SEASON_PALETTES.light, this.seasons, this._lightColor);
     const lampCol  = blendSeasonVec3(SEASON_PALETTES.lamp,  this.seasons, this._lampColor);
     const p0 = blendSeasonVec3(SEASON_PALETTES.p0, this.seasons, this._p0);
@@ -917,10 +1023,102 @@ export class ParticleSceneEngine {
     gl.uniform1f(grass.uniforms._CursorLampIntensity, this.params.cursorLampIntensity);
     gl.uniform1f(grass.uniforms._CursorLampRadius, 2.4);
     gl.uniform1i(grass.uniforms._DebugMode, this.params.debugMode);
+    gl.uniform2f(grass.uniforms._SnowmanPos, SNOWMAN_POS[0], SNOWMAN_POS[1]);
     this._bindSkyUniforms(grass.uniforms);
 
     gl.bindVertexArray(this.grassMesh.vao);
     gl.drawElementsInstanced(gl.TRIANGLES, this.grassMesh.count, this.grassMesh.indexType, 0, this.grassInstanceCount);
+
+    // 3c-2. Instanced 3D Seasonal Wildflowers (Spring blooms & Autumn cosmos/mums)
+    if (this.seasons[0] > 0.005 || this.seasons[2] > 0.005) {
+      gl.disable(gl.CULL_FACE);
+      const flw = this.progs.flowers;
+      gl.useProgram(flw.program);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.texHeightMap); gl.uniform1i(flw.uniforms._HeightMap, 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.texLightMap); gl.uniform1i(flw.uniforms._LightMap, 1);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.particleLightFBO.tex); gl.uniform1i(flw.uniforms._ParticleLightMap, 2);
+
+      gl.uniformMatrix4fv(flw.uniforms._ViewProjection, false, this.vpHistory[0]);
+      gl.uniformMatrix4fv(flw.uniforms._TerrainWorld, false, this.terrainWorld);
+      gl.uniformMatrix4fv(flw.uniforms._TerrainInverse, false, this.terrainInverse);
+      gl.uniform1f(flw.uniforms._Time, this.time);
+      gl.uniform1f(flw.uniforms._WindStrength, effectiveWind);
+      gl.uniform1f(flw.uniforms._ParticleLightMax, 2.5);
+      gl.uniform3fv(flw.uniforms._LightColor, lightCol);
+      gl.uniform3fv(flw.uniforms._CameraPosition, this.camPos);
+      gl.uniform1f(flw.uniforms._FogDensity, this.params.fogDensity);
+      gl.uniform3fv(flw.uniforms._CursorLamp, this.cursorLampPos);
+      gl.uniform1f(flw.uniforms._CursorLampOn, this.cursorLampOn);
+      gl.uniform3fv(flw.uniforms._CursorLampColor, lampCol);
+      gl.uniform1f(flw.uniforms._CursorLampIntensity, this.params.cursorLampIntensity);
+      gl.uniform1f(flw.uniforms._CursorLampRadius, 2.4);
+      this._bindSkyUniforms(flw.uniforms);
+
+      if (this.seasons[0] > 0.005) {
+        gl.uniform1f(flw.uniforms._FlowerSeasonMode, 0.0);
+        gl.bindVertexArray(this.springFlowerMesh.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, this.springFlowerMesh.count, this.springFlowerMesh.indexType, 0, this.springFlowerCount);
+      }
+      if (this.seasons[2] > 0.005) {
+        gl.uniform1f(flw.uniforms._FlowerSeasonMode, 1.0);
+        gl.bindVertexArray(this.autumnFlowerMesh.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, this.autumnFlowerMesh.count, this.autumnFlowerMesh.indexType, 0, this.autumnFlowerCount);
+      }
+    }
+
+    // 3c-3. Instanced 3D Piled Fallen Autumn Leaves
+    if (this.seasons[2] > 0.005) {
+      gl.disable(gl.CULL_FACE);
+      const leaf = this.progs.fallenLeaves;
+      gl.useProgram(leaf.program);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.texHeightMap); gl.uniform1i(leaf.uniforms._HeightMap, 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.texLightMap); gl.uniform1i(leaf.uniforms._LightMap, 1);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.particleLightFBO.tex); gl.uniform1i(leaf.uniforms._ParticleLightMap, 2);
+
+      gl.uniformMatrix4fv(leaf.uniforms._ViewProjection, false, this.vpHistory[0]);
+      gl.uniformMatrix4fv(leaf.uniforms._TerrainWorld, false, this.terrainWorld);
+      gl.uniformMatrix4fv(leaf.uniforms._TerrainInverse, false, this.terrainInverse);
+      gl.uniform1f(leaf.uniforms._Time, this.time);
+      gl.uniform1f(leaf.uniforms._WindStrength, effectiveWind);
+      gl.uniform1f(leaf.uniforms._ParticleLightMax, 2.5);
+      gl.uniform3fv(leaf.uniforms._LightColor, lightCol);
+      gl.uniform3fv(leaf.uniforms._CameraPosition, this.camPos);
+      gl.uniform1f(leaf.uniforms._FogDensity, this.params.fogDensity);
+      gl.uniform3fv(leaf.uniforms._CursorLamp, this.cursorLampPos);
+      gl.uniform1f(leaf.uniforms._CursorLampOn, this.cursorLampOn);
+      gl.uniform3fv(leaf.uniforms._CursorLampColor, lampCol);
+      gl.uniform1f(leaf.uniforms._CursorLampIntensity, this.params.cursorLampIntensity);
+      gl.uniform1f(leaf.uniforms._CursorLampRadius, 2.4);
+      this._bindSkyUniforms(leaf.uniforms);
+
+      gl.bindVertexArray(this.fallenLeafMesh.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, this.fallenLeafMesh.count, this.fallenLeafMesh.indexType, 0, this.fallenLeafCount);
+    }
+
+    // 3c-4. Sculpted 3D Winter Snowman (emerges organically once fresh snow blankets the ground)
+    if (this.seasons[3] > 0.30) {
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+      const sm = this.progs.snowman;
+      gl.useProgram(sm.program);
+      gl.uniformMatrix4fv(sm.uniforms._ViewProjection, false, this.vpHistory[0]);
+      gl.uniformMatrix4fv(sm.uniforms._World, false, this.snowmanWorld);
+      gl.uniform1f(sm.uniforms._Time, this.time);
+      gl.uniform1f(sm.uniforms._WindStrength, effectiveWind);
+      gl.uniform3fv(sm.uniforms._CameraPosition, this.camPos);
+      gl.uniform3fv(sm.uniforms._LightPosition, this.crownLightPos);
+      gl.uniform3fv(sm.uniforms._LightColor, lightCol);
+      gl.uniform1f(sm.uniforms._FogDensity, this.params.fogDensity);
+      gl.uniform3fv(sm.uniforms._CursorLamp, this.cursorLampPos);
+      gl.uniform1f(sm.uniforms._CursorLampOn, this.cursorLampOn);
+      gl.uniform3fv(sm.uniforms._CursorLampColor, lampCol);
+      gl.uniform1f(sm.uniforms._CursorLampIntensity, this.params.cursorLampIntensity);
+      gl.uniform1f(sm.uniforms._CursorLampRadius, 2.4);
+      this._bindSkyUniforms(sm.uniforms);
+
+      gl.bindVertexArray(this.snowmanMesh.vao);
+      gl.drawElements(gl.TRIANGLES, this.snowmanMesh.count, this.snowmanMesh.indexType, 0);
+    }
 
     // 3d. Sculpted 3D Tree Trunk & Branches (with Winter Snow Accumulation)
     gl.enable(gl.CULL_FACE);

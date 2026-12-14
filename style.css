@@ -152,6 +152,7 @@ body {
 
 .season-switch,
 .time-switch {
+  position: relative;
   display: inline-flex;
   align-items: center;
   padding: 3px;
@@ -162,6 +163,31 @@ body {
   -webkit-backdrop-filter: blur(14px);
   pointer-events: auto;
   transition: background-color 240ms ease, border-color 240ms ease;
+}
+
+.season-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1.5px;
+  height: 2.5px;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: 999px;
+}
+
+.season-rail-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: 2.5px;
+  margin-left: -11px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  will-change: transform, opacity;
+  transition: background-color 240ms ease, box-shadow 240ms ease;
 }
 
 .season-btn,
@@ -428,14 +454,26 @@ input[type="range"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel,
+  .panel {
+    transition: opacity 150ms ease, background-color 200ms ease, border-color 200ms ease, color 200ms ease;
+  }
+  .panel[data-open="false"] {
+    transform: none;
+  }
   .fab-pill,
   .season-btn,
   .time-btn,
   .chip-btn,
   .toggle-btn,
-  .mode-btn,
-  .hint {
-    transition-duration: 0.01ms !important;
+  .mode-btn {
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  }
+  .fab-pill:active,
+  .season-btn:active,
+  .time-btn:active,
+  .chip-btn:active,
+  .toggle-btn:active,
+  .mode-btn:active {
+    transform: none;
   }
 }

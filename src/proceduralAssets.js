@@ -816,3 +816,590 @@ export function createParticleLightMapData(gridSize = 32) {
   }
   return { data, count };
 }
+
+// ---------------------------------------------------------------------------
+// 5. Seasonal Ground Details: Spring/Autumn 3D Flowers, Piled Autumn Leaves,
+//    and Sculpted 3D Winter Snowman
+// ---------------------------------------------------------------------------
+// Positioned cleanly on screen-right foreground/midground beside the tree
+export const SNOWMAN_POS = [-2.25, -1.55];
+export const SNOWMAN_YAW = Math.PI - 0.26;
+
+// Lightweight 3D flower geometry (16 triangles total):
+// - Gently curved tapered stem + 2 angled basal leaves (partType = 0)
+// - Cupped 8-segment 3D blossom corolla at stem tip (partType = 1) that unfolds smoothly from a bud
+export function createFlowerGeometryData() {
+  const pos = [];
+  const uvType = []; // (u, v, partType: 0=stem/leaf, 1=blossom corolla)
+  const idx = [];
+
+  // 1. 2-segment slightly arching stem (y: 0 -> 1)
+  const sw0 = 0.015, sw1 = 0.011, sw2 = 0.008;
+  const stemVerts = [
+    [-sw0, 0.00, 0.00,  0.0, 0.0, 0.0],
+    [ sw0, 0.00, 0.00,  1.0, 0.0, 0.0],
+    [-sw1, 0.52, 0.03,  0.0, 0.5, 0.0],
+    [ sw1, 0.52, 0.03,  1.0, 0.5, 0.0],
+    [-sw2, 1.00, 0.07,  0.0, 1.0, 0.0],
+    [ sw2, 1.00, 0.07,  1.0, 1.0, 0.0],
+  ];
+  for (const v of stemVerts) {
+    pos.push(v[0], v[1], v[2]);
+    uvType.push(v[3], v[4], v[5]);
+  }
+  idx.push(0, 1, 2,  1, 3, 2,  2, 3, 4,  3, 5, 4);
+
+  // 2. Two graceful small basal leaves flanking the lower stem
+  const addBasalLeaf = (side) => {
+    const b = pos.length / 3;
+    pos.push(
+      side * 0.006, 0.14, 0.005,
+      side * 0.055, 0.28, 0.035,
+      side * 0.018, 0.34, 0.025,
+      side * 0.105, 0.40, 0.055
+    );
+    uvType.push(
+      0.5, 0.15, 0.0,
+      1.0, 0.45, 0.0,
+      0.0, 0.55, 0.0,
+      0.5, 0.90, 0.0
+    );
+    idx.push(b, b + 1, b + 2,  b + 1, b + 3, b + 2);
+  };
+  addBasalLeaf(1);
+  addBasalLeaf(-1);
+
+  // 3. Cupped 8-segment 3D blossom corolla centered at local origin; vertex shader
+  //    places it at stem tip (0, 1.0, 0.07) and smoothly unfolds its cup from bud -> full bloom
+  const centerIdx = pos.length / 3;
+  pos.push(0.0, 0.0, 0.0);
+  uvType.push(0.0, 0.0, 1.0);
+
+  const segs = 8;
+  for (let i = 0; i < segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    pos.push(ca, 0.0, sa);
+    uvType.push(ca, sa, 1.0);
+  }
+  for (let i = 0; i < segs; i++) {
+    const next = (i + 1) % segs;
+    idx.push(centerIdx, centerIdx + 1 + i, centerIdx + 1 + next);
+  }
+
+  return {
+    positions: new Float32Array(pos),
+    uvType: new Float32Array(uvType),
+    indices: new Uint16Array(idx),
+  };
+}
+
+// Organic clustered meadow flower placement (Spring wildflowers or Autumn cosmos/mums)
+export function createFlowerInstancesData(count = 1400, season = 'spring') {
+  const isSpring = season === 'spring';
+  const rand = createRNG(isSpring ? 314159 : 271828);
+
+  // Generate organic botanical patch centers encircling the meadow so flowers grow in natural drifts
+  const patchCount = isSpring ? 26 : 20;
+  const patches = [];
+  for (let i = 0; i < patchCount; i++) {
+    const baseAng = (i / patchCount) * Math.PI * 2 + (rand() - 0.5) * 0.35;
+    const dist = (isSpring ? 1.55 : 2.1) + Math.pow(rand(), 0.85) * (isSpring ? 11.2 : 12.2);
+    const px = Math.cos(baseAng) * dist;
+    const pz = Math.sin(baseAng) * dist;
+    patches.push({
+      x: px,
+      z: pz,
+      spread: 0.75 + rand() * 1.65,
+      colorBias: rand(),
+      speciesBias: rand(),
+      waveDelay: rand() * 0.45,
+    });
+  }
+
+  const instPos = new Float32Array(count * 4);
+  const instMeta = new Float32Array(count * 4);
+
+  let p = 0;
+  let m = 0;
+  let placed = 0;
+  let attempts = 0;
+
+  while (placed < count && attempts < count * 5) {
+    attempts++;
+    let wx, wz, colorSeed, speciesSeed, waveBias;
+
+    if (rand() < 0.78) {
+      // Clustered in a meadow flower drift
+      const patch = patches[Math.floor(rand() * patches.length)];
+      const a = rand() * Math.PI * 2;
+      const r = Math.pow(rand(), 0.65) * patch.spread;
+      wx = patch.x + Math.cos(a) * r;
+      wz = patch.z + Math.sin(a) * r;
+      colorSeed = (patch.colorBias + (rand() - 0.5) * 0.24 + 1.0) % 1.0;
+      speciesSeed = rand() < 0.7 ? patch.speciesBias : rand();
+      waveBias = patch.waveDelay;
+    } else {
+      // Free-scattered individual meadow blooms
+      const a = rand() * Math.PI * 2;
+      const r = 1.25 + Math.pow(rand(), 1.08) * 14.5;
+      wx = Math.cos(a) * r;
+      wz = Math.sin(a) * r;
+      colorSeed = rand();
+      speciesSeed = rand();
+      waveBias = rand() * 0.55;
+    }
+
+    // Keep immediate tree trunk clear
+    const dTrunk = Math.hypot(wx, wz);
+    if (dTrunk < 0.92 || dTrunk > 17.5) continue;
+
+    // Gentle radial + patch-coherent stagger so blooms spread naturally in waves across the meadow
+    const radialWave = Math.min(1.0, dTrunk / 15.0) * 0.35;
+    const stagger = Math.min(1.0, Math.max(0.0, waveBias * 0.65 + radialWave + rand() * 0.28));
+
+    const stemH = isSpring
+      ? 0.24 + rand() * 0.24
+      : 0.34 + rand() * 0.36; // Autumn cosmos stand slightly taller & airier above the golden grass
+    const headRadius = isSpring
+      ? 0.068 + rand() * 0.052
+      : 0.082 + rand() * 0.056;
+    const yaw = rand() * Math.PI * 2;
+
+    instPos[p++] = wx;
+    instPos[p++] = wz;
+    instPos[p++] = stemH;
+    instPos[p++] = yaw;
+
+    instMeta[m++] = headRadius;
+    instMeta[m++] = colorSeed;
+    instMeta[m++] = stagger;
+    instMeta[m++] = speciesSeed;
+    placed++;
+  }
+
+  return {
+    instPos: instPos.subarray(0, placed * 4),
+    instMeta: instMeta.subarray(0, placed * 4),
+    count: placed,
+  };
+}
+
+// Gently curled 3D fallen autumn leaf card (5 verts, 4 triangles for realistic bowed silhouette)
+export function createFallenLeafGeometryData() {
+  const positions = new Float32Array([
+     0.0, 0.014,  0.0,   // center slightly arched
+    -1.0, 0.042, -1.0,   // curled corner 0
+     1.0, 0.020, -1.0,   // corner 1
+     1.0, 0.046,  1.0,   // curled corner 2
+    -1.0, 0.018,  1.0,   // corner 3
+  ]);
+  const uvs = new Float32Array([
+     0.0,  0.0,
+    -1.0, -1.0,
+     1.0, -1.0,
+     1.0,  1.0,
+    -1.0,  1.0,
+  ]);
+  const indices = new Uint16Array([
+    0, 1, 2,
+    0, 2, 3,
+    0, 3, 4,
+    0, 4, 1,
+  ]);
+  return { positions, uvs, indices };
+}
+
+// Piled & wind-drifted autumn fallen leaves concentrated beneath the tree canopy and meadow hollows
+export function createFallenLeafInstancesData(count = 3600) {
+  const rand = createRNG(902107);
+
+  // Organic leaf-pile mound centers around the tree roots, canopy drip-line, and scenic foreground
+  const drifts = [
+    // Hero foreground & tree-base cozy leaf drifts
+    { x:  1.45, z: -1.85, radius: 1.55, height: 0.22 },
+    { x: -1.55, z: -1.65, radius: 1.45, height: 0.20 },
+    { x:  0.15, z: -2.65, radius: 1.65, height: 0.19 },
+    { x: -0.75, z: -0.95, radius: 1.25, height: 0.21 },
+    { x:  0.95, z: -0.75, radius: 1.25, height: 0.21 },
+    { x:  2.75, z: -3.20, radius: 1.75, height: 0.17 },
+    { x: -2.85, z: -3.10, radius: 1.70, height: 0.17 },
+  ];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + (rand() - 0.5) * 0.35;
+    const r = i < 8 ? (1.15 + rand() * 2.4) : (3.4 + rand() * 6.2);
+    drifts.push({
+      x: Math.cos(a) * r,
+      z: Math.sin(a) * r,
+      radius: i < 8 ? (1.15 + rand() * 1.25) : (1.35 + rand() * 1.85),
+      height: i < 8 ? (0.14 + rand() * 0.08) : (0.08 + rand() * 0.06),
+    });
+  }
+
+  const instPos = new Float32Array(count * 4);
+  const instMeta = new Float32Array(count * 4);
+
+  let p = 0;
+  let m = 0;
+  let placed = 0;
+  let attempts = 0;
+
+  while (placed < count && attempts < count * 4) {
+    attempts++;
+    let wx, wz, pileLift;
+
+    if (rand() < 0.74) {
+      // Nestled inside a lush fallen leaf drift/pile
+      const d = drifts[Math.floor(rand() * drifts.length)];
+      const a = rand() * Math.PI * 2;
+      const frac = Math.pow(rand(), 0.70);
+      const r = frac * d.radius;
+      wx = d.x + Math.cos(a) * r;
+      wz = d.z + Math.sin(a) * r;
+      // Soft mound profile: thicker toward the center of the leaf pile so leaves visually heap up
+      pileLift = 0.035 + (1.0 - frac * frac) * d.height + rand() * 0.04;
+    } else {
+      // Scattered across the canopy ring and meadow
+      const a = rand() * Math.PI * 2;
+      const r = 0.62 + Math.pow(rand(), 1.18) * 14.0;
+      wx = Math.cos(a) * r;
+      wz = Math.sin(a) * r;
+      const underTree = Math.exp(-(r * r) / 18.0);
+      pileLift = 0.03 + underTree * 0.095 + rand() * 0.04;
+    }
+
+    const dTrunk = Math.hypot(wx, wz);
+    if (dTrunk < 0.42 || dTrunk > 17.5) continue;
+
+    const leafSize = 0.095 + rand() * 0.075;
+    const yaw = rand() * Math.PI * 2;
+    const colorSeed = rand();
+    // Leaves closer to the tree settle slightly earlier, outer drifts accumulate as Autumn deepens
+    const stagger = Math.min(1.0, Math.max(0.0, (dTrunk / 18.0) * 0.25 + rand() * 0.75));
+    const tiltSeed = rand();
+
+    instPos[p++] = wx;
+    instPos[p++] = wz;
+    instPos[p++] = pileLift;
+    instPos[p++] = yaw;
+
+    instMeta[m++] = leafSize;
+    instMeta[m++] = colorSeed;
+    instMeta[m++] = stagger;
+    instMeta[m++] = tiltSeed;
+    placed++;
+  }
+
+  return {
+    instPos: instPos.subarray(0, placed * 4),
+    instMeta: instMeta.subarray(0, placed * 4),
+    count: placed,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 6. Sculpted 3D Winter Snowman (with per-part staged organic snow-rise metadata)
+//    partMeta = vec4(stageStart, matId, anchorY, aux)
+//    matId: 0=snow, 1=crimson knitted scarf, 2=glossy coal, 3=carrot, 4=twig wood, 5=hat wool, 6=hat ribbon
+// ---------------------------------------------------------------------------
+export function createSnowmanData() {
+  const pos = [];
+  const norm = [];
+  const meta = [];
+  const idx = [];
+
+  const appendEllipsoid = (cx, cy, cz, rx, ry, rz, latSegs, lonSegs, stage, matId, anchorY, lumpi = 0.0, aux = 0.0) => {
+    const base = pos.length / 3;
+    for (let lat = 0; lat <= latSegs; lat++) {
+      const v = lat / latSegs;
+      const phi = v * Math.PI;
+      const sp = Math.sin(phi);
+      const cp = Math.cos(phi);
+      for (let lon = 0; lon <= lonSegs; lon++) {
+        const u = lon / lonSegs;
+        const theta = u * Math.PI * 2;
+        const ct = Math.cos(theta);
+        const st = Math.sin(theta);
+
+        const vx = sp * ct;
+        const vy = cp;
+        const vz = sp * st;
+
+        // Subtle organic hand-packed snow lumpiness
+        const bump = lumpi > 0
+          ? 1.0 + lumpi * (
+              Math.sin(vx * 5.3 + cy * 3.1) * Math.cos(vz * 4.7 - cy * 2.2) * 0.65 +
+              Math.cos(vy * 6.4 + vx * 3.8) * 0.35
+            )
+          : 1.0;
+
+        pos.push(cx + vx * rx * bump, cy + vy * ry * bump, cz + vz * rz * bump);
+
+        let nx = vx / rx, ny = vy / ry, nz = vz / rz;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        norm.push(nx / nl, ny / nl, nz / nl);
+        meta.push(stage, matId, anchorY, aux);
+      }
+    }
+    const stride = lonSegs + 1;
+    for (let lat = 0; lat < latSegs; lat++) {
+      for (let lon = 0; lon < lonSegs; lon++) {
+        const a = base + lat * stride + lon;
+        const b = a + 1;
+        const c = a + stride;
+        const d = c + 1;
+        idx.push(a, b, c,  b, d, c);
+      }
+    }
+  };
+
+  // Helper: tilted cylinder/frustum (for hat brim, hat crown, ribbon, carrot nose)
+  const appendFrustum = (p0, p1, r0, r1, segs, stage, matId, anchorY, aux = 0.0, capStart = true, capEnd = true) => {
+    const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const ax = dx / len, ay = dy / len, az = dz / len;
+    const ref = Math.abs(ay) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    let rx = ay * ref[2] - az * ref[1];
+    let ry = az * ref[0] - ax * ref[2];
+    let rz = ax * ref[1] - ay * ref[0];
+    const rl = Math.hypot(rx, ry, rz) || 1;
+    rx /= rl; ry /= rl; rz /= rl;
+    const bx = ay * rz - az * ry;
+    const by = az * rx - ax * rz;
+    const bz = ax * ry - ay * rx;
+
+    const slope = (r0 - r1) / len;
+    const base = pos.length / 3;
+
+    for (let ring = 0; ring <= 1; ring++) {
+      const c = ring === 0 ? p0 : p1;
+      const rad = ring === 0 ? r0 : r1;
+      for (let i = 0; i <= segs; i++) {
+        const ang = (i / segs) * Math.PI * 2;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const dirX = rx * ca + bx * sa;
+        const dirY = ry * ca + by * sa;
+        const dirZ = rz * ca + bz * sa;
+        pos.push(c[0] + dirX * rad, c[1] + dirY * rad, c[2] + dirZ * rad);
+
+        let nx = dirX + ax * slope;
+        let ny = dirY + ay * slope;
+        let nz = dirZ + az * slope;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        norm.push(nx / nl, ny / nl, nz / nl);
+        meta.push(stage, matId, anchorY, aux);
+      }
+    }
+    const stride = segs + 1;
+    for (let i = 0; i < segs; i++) {
+      const a = base + i;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      idx.push(a, b, c,  b, d, c);
+    }
+
+    if (capStart) {
+      const cIdx = pos.length / 3;
+      pos.push(p0[0], p0[1], p0[2]);
+      norm.push(-ax, -ay, -az);
+      meta.push(stage, matId, anchorY, aux);
+      const ringBase = pos.length / 3;
+      for (let i = 0; i <= segs; i++) {
+        const ang = (i / segs) * Math.PI * 2;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        pos.push(p0[0] + (rx * ca + bx * sa) * r0, p0[1] + (ry * ca + by * sa) * r0, p0[2] + (rz * ca + bz * sa) * r0);
+        norm.push(-ax, -ay, -az);
+        meta.push(stage, matId, anchorY, aux);
+      }
+      for (let i = 0; i < segs; i++) {
+        idx.push(cIdx, ringBase + i + 1, ringBase + i);
+      }
+    }
+
+    if (capEnd) {
+      const cIdx = pos.length / 3;
+      pos.push(p1[0], p1[1], p1[2]);
+      norm.push(ax, ay, az);
+      meta.push(stage, matId, anchorY, aux);
+      const ringBase = pos.length / 3;
+      for (let i = 0; i <= segs; i++) {
+        const ang = (i / segs) * Math.PI * 2;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        pos.push(p1[0] + (rx * ca + bx * sa) * r1, p1[1] + (ry * ca + by * sa) * r1, p1[2] + (rz * ca + bz * sa) * r1);
+        norm.push(ax, ay, az);
+        meta.push(stage, matId, anchorY, aux);
+      }
+      for (let i = 0; i < segs; i++) {
+        idx.push(cIdx, ringBase + i, ringBase + i + 1);
+      }
+    }
+  };
+
+  // Helper: cozy knitted torus scarf around neck
+  const appendTorus = (cy, majorR, minorR, majorSegs, minorSegs, stage, matId, anchorY) => {
+    const base = pos.length / 3;
+    for (let i = 0; i <= majorSegs; i++) {
+      const u = (i / majorSegs) * Math.PI * 2;
+      const cu = Math.cos(u), su = Math.sin(u);
+      for (let j = 0; j <= minorSegs; j++) {
+        const v = (j / minorSegs) * Math.PI * 2;
+        const cv = Math.cos(v), sv = Math.sin(v);
+        // Subtle gentle organic scarf fold wave
+        const wave = 1.0 + 0.06 * Math.sin(u * 5.0 + 0.4);
+        const rr = majorR + minorR * cv * wave;
+        const px = cu * rr;
+        const py = cy + sv * minorR * 1.15;
+        const pz = su * rr;
+        pos.push(px, py, pz);
+
+        const nx = cu * cv, ny = sv, nz = su * cv;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        norm.push(nx / nl, ny / nl, nz / nl);
+        meta.push(stage, matId, anchorY, 0.0);
+      }
+    }
+    const stride = minorSegs + 1;
+    for (let i = 0; i < majorSegs; i++) {
+      for (let j = 0; j < minorSegs; j++) {
+        const a = base + i * stride + j;
+        const b = a + 1;
+        const c = a + stride;
+        const d = c + 1;
+        idx.push(a, b, c,  b, d, c);
+      }
+    }
+  };
+
+  // Helper: curved draped scarf tail (smooth ribbon tube with wind-flutter aux along length)
+  const appendScarfTail = (p0, p1, p2, p3, w0, w1, thick, segs, stage, matId, anchorY) => {
+    const base = pos.length / 3;
+    const ringPts = 6;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const center = evalCubicBezier(p0, p1, p2, p3, t);
+      const tan = evalCubicBezierTangent(p0, p1, p2, p3, t);
+      const ref = [1, 0, 0];
+      let side = [
+        tan[1] * ref[2] - tan[2] * ref[1],
+        tan[2] * ref[0] - tan[0] * ref[2],
+        tan[0] * ref[1] - tan[1] * ref[0],
+      ];
+      let sl = Math.hypot(side[0], side[1], side[2]) || 1;
+      side = [side[0] / sl, side[1] / sl, side[2] / sl];
+      const flat = [
+        side[1] * tan[2] - side[2] * tan[1],
+        side[2] * tan[0] - side[0] * tan[2],
+        side[0] * tan[1] - side[1] * tan[0],
+      ];
+      const w = w0 + (w1 - w0) * t;
+      for (let j = 0; j <= ringPts; j++) {
+        const ang = (j / ringPts) * Math.PI * 2;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const ox = flat[0] * ca * w + side[0] * sa * thick;
+        const oy = flat[1] * ca * w + side[1] * sa * thick;
+        const oz = flat[2] * ca * w + side[2] * sa * thick;
+        pos.push(center[0] + ox, center[1] + oy, center[2] + oz);
+        let nx = flat[0] * ca / w + side[0] * sa / thick;
+        let ny = flat[1] * ca / w + side[1] * sa / thick;
+        let nz = flat[2] * ca / w + side[2] * sa / thick;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        norm.push(nx / nl, ny / nl, nz / nl);
+        // aux > 0 signals wind-flutter weight on the hanging scarf tip
+        meta.push(stage, matId, anchorY, t * t);
+      }
+    }
+    const stride = ringPts + 1;
+    for (let i = 0; i < segs; i++) {
+      for (let j = 0; j < ringPts; j++) {
+        const a = base + i * stride + j;
+        const b = a + 1;
+        const c = a + stride;
+        const d = c + 1;
+        idx.push(a, b, c,  b, d, c);
+      }
+    }
+  };
+
+  // --- Stage 1: Compact pillowy snow-collar blending seamlessly into the sloped meadow ---
+  appendEllipsoid(0.0, -0.02, 0.0, 0.66, 0.22, 0.65, 10, 20, 0.00, 0.0, 0.00, 0.04);
+
+  // --- Stage 1b: Bottom snowball ---
+  appendEllipsoid(0.0, 0.42, 0.0, 0.56, 0.49, 0.55, 16, 24, 0.08, 0.0, 0.02, 0.035);
+
+  // --- Stage 2: Middle torso snowball ---
+  appendEllipsoid(0.0, 1.07, 0.0, 0.40, 0.37, 0.39, 14, 22, 0.22, 0.0, 0.72, 0.032);
+
+  // --- Stage 3: Head snowball ---
+  appendEllipsoid(0.0, 1.60, 0.01, 0.28, 0.26, 0.28, 14, 20, 0.36, 0.0, 1.36, 0.025);
+
+  // --- Stage 3b: Cozy knitted crimson scarf around neck + two gently draped tails ---
+  appendTorus(1.37, 0.28, 0.072, 24, 10, 0.34, 1.0, 1.36);
+  appendScarfTail(
+    [0.14, 1.35, 0.26], [0.22, 1.20, 0.38], [0.26, 1.02, 0.42], [0.29, 0.84, 0.41],
+    0.068, 0.082, 0.026, 8, 0.36, 1.0, 1.35
+  );
+  appendScarfTail(
+    [0.08, 1.34, 0.28], [0.12, 1.21, 0.39], [0.14, 1.09, 0.43], [0.16, 0.96, 0.43],
+    0.058, 0.068, 0.022, 7, 0.38, 1.0, 1.35
+  );
+
+  // --- Stage 4: Twig arms (forked dark-wood branches with playful welcoming pose) ---
+  // Left arm (+X)
+  appendFrustum([0.34, 1.14, 0.03], [0.84, 1.38, 0.14], 0.026, 0.014, 7, 0.48, 4.0, 1.14);
+  appendFrustum([0.70, 1.31, 0.11], [0.92, 1.54, 0.18], 0.015, 0.008, 6, 0.50, 4.0, 1.14);
+  appendFrustum([0.76, 1.34, 0.12], [0.96, 1.33, 0.22], 0.013, 0.007, 6, 0.50, 4.0, 1.14);
+  // Right arm (-X)
+  appendFrustum([-0.34, 1.15, 0.03], [-0.82, 1.44, 0.16], 0.026, 0.014, 7, 0.48, 4.0, 1.15);
+  appendFrustum([-0.68, 1.36, 0.12], [-0.90, 1.60, 0.21], 0.015, 0.008, 6, 0.50, 4.0, 1.15);
+  appendFrustum([-0.75, 1.40, 0.14], [-0.94, 1.42, 0.25], 0.013, 0.007, 6, 0.50, 4.0, 1.15);
+
+  // --- Stage 4b: Coal torso buttons ---
+  appendEllipsoid(0.0, 1.21, 0.37, 0.032, 0.032, 0.024, 6, 10, 0.44, 2.0, 1.07);
+  appendEllipsoid(0.0, 1.06, 0.39, 0.034, 0.034, 0.024, 6, 10, 0.46, 2.0, 1.07);
+  appendEllipsoid(0.0, 0.91, 0.37, 0.032, 0.032, 0.024, 6, 10, 0.48, 2.0, 1.07);
+
+  // --- Stage 5: Charming smiling face (coal eyes, carrot nose, pebble smile) ---
+  appendEllipsoid( 0.095, 1.67, 0.245, 0.029, 0.031, 0.025, 6, 10, 0.52, 2.0, 1.60);
+  appendEllipsoid(-0.095, 1.67, 0.245, 0.029, 0.031, 0.025, 6, 10, 0.52, 2.0, 1.60);
+
+  // Tapered orange carrot nose
+  appendFrustum([0.0, 1.60, 0.26], [0.02, 1.575, 0.53], 0.044, 0.008, 10, 0.54, 3.0, 1.60);
+
+  // 5 little coal smile pebbles in a gentle warm grin
+  const smilePts = [
+    [-0.105, 1.535, 0.245],
+    [-0.055, 1.508, 0.262],
+    [ 0.000, 1.498, 0.268],
+    [ 0.055, 1.508, 0.262],
+    [ 0.105, 1.535, 0.245],
+  ];
+  for (let i = 0; i < smilePts.length; i++) {
+    const sp = smilePts[i];
+    appendEllipsoid(sp[0], sp[1], sp[2], 0.019, 0.019, 0.016, 5, 8, 0.56 + i * 0.01, 2.0, 1.60);
+  }
+
+  // --- Stage 6: Jaunty tilted vintage top hat + crimson ribbon + fresh snow dusting ---
+  // Slight charming tilt toward -X
+  const tiltX = -0.14;
+  const tiltZ = -0.05;
+  const hatPt = (h) => [0.02 + tiltX * h, 1.82 + h, 0.01 + tiltZ * h];
+  // Hat brim
+  appendFrustum(hatPt(0.00), hatPt(0.035), 0.34, 0.33, 20, 0.62, 5.0, 1.82, -1.0);
+  // Crimson hat ribbon band
+  appendFrustum(hatPt(0.032), hatPt(0.115), 0.218, 0.220, 20, 0.64, 6.0, 1.82, -1.0);
+  // Hat crown
+  appendFrustum(hatPt(0.112), hatPt(0.36), 0.212, 0.236, 20, 0.64, 5.0, 1.82, -1.0);
+  // Pillowy dusting of snow on top of the hat!
+  const topC = hatPt(0.37);
+  appendEllipsoid(topC[0], topC[1], topC[2], 0.225, 0.055, 0.225, 8, 16, 0.68, 0.0, 1.82, 0.04, -1.0);
+
+  return {
+    positions: new Float32Array(pos),
+    normals: new Float32Array(norm),
+    partMeta: new Float32Array(meta),
+    indices: new Uint16Array(idx),
+  };
+}
+

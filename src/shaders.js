@@ -245,9 +245,10 @@ vec3 sphereRandom(vec2 seed) {
 vec4 reset() {
   vec2 seed = gl_FragCoord.xy + vec2(fract(_Frame * 0.0173) * 19.1, fract(_Frame * 0.0117) * 37.3);
   float pick = hash12(gl_FragCoord.xy + 7.13);
+  float snowPick = hash12(seed + 13.7);
   vec3 pos;
-  // In winter, snow spawns high across the full sky dome so flurries descend evenly everywhere
-  if (_Seasons.w > 0.5) {
+  // Smoothly blend sky-dome snowfall spawning proportionally with winter weight (zero threshold pop)
+  if (snowPick < _Seasons.w * 0.94) {
     vec3 h3 = hash32(seed);
     float ang = h3.x * 6.2831853;
     float rad = sqrt(h3.y) * (_Spread * 1.25);
@@ -329,9 +330,9 @@ void main(void) {
 
     age += _Aging * _AgeDeltaTime * (1. - _Rush);
     float terrainY = getTerrainHeight(pos);
-    // In winter, snowflakes gently melt/respawn soon after touching the snowfield
-    if (_Seasons.w > 0.5 && pos.y <= terrainY + 0.08) {
-      age += _DeltaTime * 1.8;
+    // In winter, snowflakes gently melt/respawn proportionally to winter snow presence
+    if (pos.y <= terrainY + 0.08 && _Seasons.w > 0.01) {
+      age += _DeltaTime * 1.8 * _Seasons.w;
     }
     pos.y = max(pos.y, terrainY + 0.05);
     data = vec4(pos, age);
@@ -588,41 +589,57 @@ void main(void) {
   vec3 autumnNight = baseAlbedo * vec3(1.52, 0.98, 0.56) + vec3(0.025, 0.015, 0.005);
   vec3 autumnDay   = baseAlbedo * vec3(1.95, 1.32, 0.58) + vec3(0.07, 0.045, 0.012);
 
+  // Organic spreading snow-blanket coverage so winter snow creeps naturally across terrain hollows
+  float snowDriftNoise = clamp(
+    0.5 + 0.30 * sin(vWorld.x * 0.42 + vWorld.z * 0.36) * cos(vWorld.x * 0.23 - vWorld.z * 0.48)
+        + 0.20 * (baseAlbedo.g * 2.0 - 0.5),
+    0.0, 1.0
+  );
+  float snowCover = smoothstep(snowDriftNoise * 0.42, snowDriftNoise * 0.42 + 0.58, _Seasons.w);
+
   // Powdery sparkling snow blanket in Winter
   float snowGrain = baseAlbedo.g * 0.35 + 0.65;
   vec3 winterNight = vec3(0.58, 0.68, 0.86) * snowGrain;
   vec3 winterDay   = vec3(0.82, 0.88, 0.96) * (0.85 + 0.15 * snowGrain);
 
-  vec3 albedoNight =
-    springNight * _Seasons.x + summerNight * _Seasons.y +
-    autumnNight * _Seasons.z + winterNight * _Seasons.w;
-  vec3 albedoDay =
-    springDay * _Seasons.x + summerDay * _Seasons.y +
-    autumnDay * _Seasons.z + winterDay * _Seasons.w;
+  float nonWinterSum = max(_Seasons.x + _Seasons.y + _Seasons.z, 0.0001);
+  vec3 nonWinterNight = (springNight * _Seasons.x + summerNight * _Seasons.y + autumnNight * _Seasons.z) / nonWinterSum;
+  vec3 nonWinterDay   = (springDay   * _Seasons.x + summerDay   * _Seasons.y + autumnDay   * _Seasons.z) / nonWinterSum;
+  vec3 albedoNight = mix(nonWinterNight, winterNight, snowCover);
+  vec3 albedoDay   = mix(nonWinterDay,   winterDay,   snowCover);
   vec3 albedo = mix(albedoNight, albedoDay, _DayAmount);
 
-  // Fallen seasonal leaves/petals resting on the ground around the tree (hidden under winter snow)
+  // Richer autumn fallen-leaf ground carpet under canopy & hollows (covered organically by snowCover)
   float treeDist = length(vWorld.xz - _LightPosition.xz);
   float petalRing = exp(-treeDist * treeDist / 26.0);
+  if (_Seasons.z > 0.01) {
+    float leafPatch = smoothstep(0.28, 0.78, 0.5 + 0.5 * sin(vWorld.x * 0.85 + sin(vWorld.z * 0.65) * 1.4) * cos(vWorld.z * 0.78));
+    float carpetMask = clamp((petalRing * 0.82 + leafPatch * 0.38) * smoothstep(0.05, 0.85, _Seasons.z) * (1.0 - snowCover), 0.0, 0.88);
+    vec3 carpetCol = mix(vec3(0.46, 0.14, 0.06), vec3(0.76, 0.36, 0.09), baseAlbedo.r * 1.6);
+    carpetCol = mix(carpetCol * 0.68, carpetCol * 1.05, _DayAmount);
+    albedo = mix(albedo, carpetCol, carpetMask * 0.62);
+  }
+
+  // Fallen seasonal leaves/petals resting on the ground around the tree (buried under winter snow)
   vec2 cell = floor(vWorld.xz * 7.5);
   vec2 f = fract(vWorld.xz * 7.5) - 0.5;
   float h1 = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
   float h2 = fract(sin(dot(cell, vec2(269.5, 183.3))) * 43758.5453);
   vec2 offset = (vec2(h1, h2) - 0.5) * 0.65;
   float pd = length(f - offset);
-  float litterPresence = 1.0 - _Seasons.w;
-  float litterDensity = 0.68 - petalRing * (0.42 + 0.12 * _Seasons.z);
+  float litterPresence = 1.0 - snowCover;
+  float litterDensity = 0.68 - petalRing * (0.42 + 0.16 * _Seasons.z);
   float petalMask = step(litterDensity, h1) * smoothstep(0.14, 0.05, pd) * litterPresence;
 
   vec3 fallenCol =
     mix(vec3(0.95, 0.54, 0.74), vec3(1.00, 0.88, 0.93), h2) * _Seasons.x + // Spring pink petals
     mix(vec3(0.18, 0.52, 0.22), vec3(0.45, 0.72, 0.28), h2) * _Seasons.y + // Summer green leaves
     mix(vec3(0.86, 0.20, 0.12), vec3(0.98, 0.62, 0.14), h2) * _Seasons.z;  // Autumn maple carpet
-  albedo = mix(albedo, fallenCol, petalMask * (0.84 * _Seasons.x + 0.55 * _Seasons.y + 0.90 * _Seasons.z));
+  albedo = mix(albedo, fallenCol, petalMask * (0.84 * _Seasons.x + 0.55 * _Seasons.y + 0.92 * _Seasons.z));
 
   vec3 n = texture(_HeightMap, vUV).xyz;
   // Soften micro-normal in winter so snowdrifts feel pillowy and smooth
-  n += texture(_HeightMap, vUV * 8.).xyz * (_MicroNormal * mix(1.0, 0.28, _Seasons.w));
+  n += texture(_HeightMap, vUV * 8.).xyz * (_MicroNormal * mix(1.0, 0.28, snowCover));
   n = normalize(n);
 
   vec3 bakeChannels = min(texture(_LightMap, vUV).xyz, vec3(1.));
@@ -672,13 +689,13 @@ void main(void) {
   c += fallenCol * petalMask * (0.09 + petalRing * 0.22) * nightScale * (1.0 - _Seasons.y * 0.6);
 
   // Subtle crystalline snow sparkle glints across the Winter snowfield
-  if (_Seasons.w > 0.02) {
+  if (snowCover > 0.02) {
     vec2 spCell = floor(vWorld.xz * 26.0);
     float spRand = fract(sin(dot(spCell, vec2(127.1, 311.7))) * 43758.5453);
     vec3 viewDirSpark = normalize(_CameraPosition - vWorld);
     float glintPhase = fract(spRand * 19.3 + dot(viewDirSpark.xz, vec2(4.1, 5.7)));
     float sparkle = step(0.978, spRand) * smoothstep(0.82, 1.0, sin(glintPhase * 6.28318));
-    c += vec3(0.85, 0.94, 1.05) * sparkle * _Seasons.w * mix(0.55, 0.95, _DayAmount);
+    c += vec3(0.85, 0.94, 1.05) * sparkle * snowCover * mix(0.55, 0.95, _DayAmount);
   }
 
   c += reflection(vWorld, n, roughness) * 0.45 * nightScale;
@@ -723,6 +740,7 @@ uniform float _WindStrength;
 uniform vec3 _CursorLamp;
 uniform float _CursorLampOn;
 uniform vec4 _Seasons;
+uniform vec2 _SnowmanPos;
 
 void main(void) {
   vec2 baseXZ = aInstancePos.xy;
@@ -736,11 +754,19 @@ void main(void) {
 
   // Season blade growth: tallest lush summer meadow -> graceful autumn reeds -> mostly snow-covered winter
   float winterSurvivor = step(0.87, fract(phase * 13.37 + aInstanceMeta.y * 7.13)) * 0.48;
+  // In Autumn, gently compress grass beneath the canopy & foreground leaf-drift pockets so piled maple leaves stand out richly
+  float leafDriftClear = mix(0.42, 1.0, smoothstep(1.1, 5.4, length(baseXZ)));
+  float autumnBladeScale = 1.06 * mix(1.0, leafDriftClear, smoothstep(0.15, 0.85, _Seasons.z));
   float seasonScale =
     1.00 * _Seasons.x +
     1.18 * _Seasons.y +
-    1.06 * _Seasons.z +
+    autumnBladeScale * _Seasons.z +
     winterSurvivor * _Seasons.w;
+
+  // Gently tuck grass blades beneath the winter snowman footprint as it forms
+  float distSnowman = length(baseXZ - _SnowmanPos);
+  float snowmanClear = mix(1.0, smoothstep(0.45, 0.95, distSnowman), smoothstep(0.18, 0.55, _Seasons.w));
+  seasonScale *= snowmanClear;
 
   // Cull snow-buried blades off-screen cleanly for extra winter GPU speed
   if (seasonScale < 0.04) {
@@ -1803,3 +1829,719 @@ void main(void) {
 }
 `;
 }
+
+// ---------------------------------------------------------------------------
+// Seasonal 3D Swaying Wildflowers (Spring blossoms & Autumn cosmos/mums)
+// Smooth bud-to-bloom unfolding with zero pop-in
+// ---------------------------------------------------------------------------
+export const FLOWER_VERT = /* glsl */ `#version 300 es
+in vec3 aPos;
+in vec3 aUVType;       // (u, v, partType: 0=stem/leaf, 1=blossom corolla)
+in vec4 aInstancePos;  // (wx, wz, stemH, yaw)
+in vec4 aInstanceMeta; // (headRadius, colorSeed, stagger, speciesSeed)
+
+out vec3 vWorld;
+out vec3 vNormal;
+out vec2 vTerrainUV;
+out vec2 vLocalUV;
+out float vPartType;
+out float vColorSeed;
+out float vSpecies;
+out float vBloomOpen;
+
+uniform sampler2D _HeightMap;
+uniform mat4 _ViewProjection;
+uniform mat4 _TerrainWorld;
+uniform mat4 _TerrainInverse;
+uniform float _Time;
+uniform float _WindStrength;
+uniform vec3 _CursorLamp;
+uniform float _CursorLampOn;
+uniform vec4 _Seasons;
+uniform float _FlowerSeasonMode; // 0.0 = Spring, 1.0 = Autumn
+
+void main(void) {
+  float seasonWeight = mix(_Seasons.x, _Seasons.z, _FlowerSeasonMode);
+  float stagger = aInstanceMeta.z;
+
+  // Staggered rolling wave across the meadow so flowers sprout & bloom organically
+  float grow = smoothstep(stagger * 0.44, stagger * 0.44 + 0.44, seasonWeight);
+  if (grow < 0.008) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+
+  float stemGrow = smoothstep(0.0, 0.58, grow);
+  float bloomOpen = smoothstep(0.24, 1.0, grow);
+
+  vec2 baseXZ = aInstancePos.xy;
+  vec4 localT = _TerrainInverse * vec4(baseXZ.x, 0.0, baseXZ.y, 1.0);
+  vec2 uv = clamp(localT.xz * 0.5 + 0.5, 0.002, 0.998);
+  vec4 nh = textureLod(_HeightMap, uv, 0.0);
+  float groundY = (_TerrainWorld * vec4(localT.x, nh.w, localT.z, 1.0)).y;
+
+  float stemH = aInstancePos.z * stemGrow;
+  float yaw = aInstancePos.w;
+  float headRadius = aInstanceMeta.x;
+  float partType = aUVType.z;
+  float phase = aInstanceMeta.y * 6.28318 + stagger * 9.0;
+
+  // Wind sway matching grass meadow rhythm (slightly airier for taller autumn cosmos)
+  float gust1 = sin(_Time * (1.35 + _WindStrength * 0.55) + baseXZ.x * 0.42 + baseXZ.y * 0.28 + phase);
+  float gust2 = cos(_Time * (2.15 + _WindStrength * 0.78) - baseXZ.x * 0.82 + baseXZ.y * 0.60);
+  float flutter = (gust1 * 0.65 + gust2 * 0.35) * (0.14 + _WindStrength * 0.22);
+
+  vec2 cursorDelta = baseXZ - _CursorLamp.xz;
+  float cDist = length(cursorDelta);
+  vec2 cursorPush = vec2(0.0);
+  if (cDist > 0.001 && _CursorLampOn > 0.01) {
+    float pushStrength = smoothstep(2.0, 0.25, cDist) * 0.22 * _CursorLampOn;
+    cursorPush = (cursorDelta / cDist) * pushStrength;
+  }
+
+  vec3 localPos;
+  vec3 localN;
+  float hFrac;
+
+  if (partType < 0.5) {
+    // Stem & basal leaves rising cleanly from soil
+    hFrac = clamp(aPos.y, 0.0, 1.0);
+    float widthGrow = smoothstep(0.0, 0.45, grow);
+    localPos = vec3(aPos.x * widthGrow, aPos.y * stemH, aPos.z * stemGrow);
+    localN = normalize(vec3(0.0, 0.55, 0.85));
+  } else {
+    // Cupped 3D blossom corolla unfolding from closed bud -> lush open flower
+    hFrac = 1.0;
+    float rim = length(aPos.xz);
+    float budScale = headRadius * mix(0.16, 1.0, pow(bloomOpen, 0.72)) * smoothstep(0.05, 0.35, grow);
+    float cupHeight = rim * headRadius * mix(0.85, 0.24, bloomOpen) * smoothstep(0.05, 0.35, grow);
+    vec3 cPos = vec3(aPos.x * budScale, cupHeight, aPos.z * budScale);
+
+    // Subtle petal wave flutter on open blossoms
+    float petalBob = sin(_Time * 3.1 + phase + aPos.x * 3.0) * 0.008 * rim * bloomOpen * (0.5 + _WindStrength * 0.5);
+    cPos.y += petalBob;
+
+    // Tilt blossom gracefully toward sun/outward as it opens
+    float tilt = mix(0.10, 0.44 + 0.16 * aInstanceMeta.w, bloomOpen);
+    float ct = cos(tilt), st = sin(tilt);
+    vec3 tiltedPos = vec3(
+      cPos.x,
+      cPos.y * ct - cPos.z * st,
+      cPos.y * st + cPos.z * ct
+    );
+    vec3 tiltedN = normalize(vec3(aPos.x * 0.25, ct, st + aPos.z * 0.25));
+
+    // Attach to stem tip
+    localPos = vec3(0.0, stemH, 0.07 * stemGrow) + tiltedPos;
+    localN = tiltedN;
+  }
+
+  float cosY = cos(yaw), sinY = sin(yaw);
+  vec3 rotPos = vec3(
+    localPos.x * cosY - localPos.z * sinY,
+    localPos.y,
+    localPos.x * sinY + localPos.z * cosY
+  );
+  vec3 rotN = vec3(
+    localN.x * cosY - localN.z * sinY,
+    localN.y,
+    localN.x * sinY + localN.z * cosY
+  );
+
+  float bend = hFrac * hFrac;
+  rotPos.x += (flutter + 0.08 * _WindStrength) * bend * stemH + cursorPush.x * bend;
+  rotPos.z += (flutter * 0.45) * bend * stemH + cursorPush.y * bend;
+  rotPos.y -= bend * abs(flutter) * 0.10 * stemH;
+
+  vec3 worldPos = vec3(baseXZ.x, groundY - 0.025, baseXZ.y) + rotPos;
+  gl_Position = _ViewProjection * vec4(worldPos, 1.0);
+
+  vWorld = worldPos;
+  vNormal = normalize(mix(normalize(nh.xyz), normalize(rotN), 0.72));
+  vTerrainUV = uv;
+  vLocalUV = aUVType.xy;
+  vPartType = partType;
+  vColorSeed = aInstanceMeta.y;
+  vSpecies = aInstanceMeta.w;
+  vBloomOpen = bloomOpen;
+}
+`;
+
+export const FLOWER_FRAG = /* glsl */ `#version 300 es
+precision highp float;
+
+layout(location = 0) out vec4 fragcolor;
+
+in vec3 vWorld;
+in vec3 vNormal;
+in vec2 vTerrainUV;
+in vec2 vLocalUV;
+in float vPartType;
+in float vColorSeed;
+in float vSpecies;
+in float vBloomOpen;
+
+uniform sampler2D _LightMap;
+uniform sampler2D _ParticleLightMap;
+uniform float _ParticleLightMax;
+uniform vec3 _LightColor;
+uniform vec3 _CameraPosition;
+uniform float _FogDensity;
+uniform vec3 _CursorLamp;
+uniform float _CursorLampOn;
+uniform vec3 _CursorLampColor;
+uniform float _CursorLampIntensity;
+uniform float _CursorLampRadius;
+uniform float _FlowerSeasonMode;
+
+${SKY_INCLUDE}
+
+void main(void) {
+  vec3 albedo;
+  float emissiveBoost = 0.0;
+
+  if (vPartType < 0.5) {
+    // Stem & basal leaves
+    vec3 sprStem = mix(vec3(0.06, 0.24, 0.07), vec3(0.18, 0.48, 0.14), vLocalUV.y);
+    vec3 autStem = mix(vec3(0.14, 0.18, 0.06), vec3(0.32, 0.34, 0.12), vLocalUV.y);
+    albedo = mix(sprStem, autStem, _FlowerSeasonMode);
+  } else {
+    float r = length(vLocalUV);
+    float a = atan(vLocalUV.y, vLocalUV.x);
+    float petalMask = 0.0;
+    float centerMask = 0.0;
+    vec3 petalCol = vec3(1.0);
+    vec3 centerCol = vec3(1.0, 0.80, 0.18);
+
+    if (_FlowerSeasonMode < 0.5) {
+      // --- SPRING WILDFLOWERS ---
+      if (vSpecies < 0.36) {
+        // 5-petal vibrant spring blossom / buttercup / sakura-pink / coral poppy
+        float p5 = 0.64 + 0.34 * cos(5.0 * a) - 0.06 * pow(max(0.0, cos(5.0 * a)), 6.0);
+        petalMask = smoothstep(p5, p5 * 0.78, r);
+        centerMask = smoothstep(0.24, 0.08, r);
+        if (vColorSeed < 0.36) {
+          // Sunny buttercup yellow
+          petalCol = mix(vec3(1.00, 0.76, 0.10), vec3(1.00, 0.92, 0.36), smoothstep(0.15, 0.85, r));
+          centerCol = vec3(0.86, 0.46, 0.06);
+        } else if (vColorSeed < 0.72) {
+          // Rosy sakura-blush wildflower
+          petalCol = mix(vec3(0.98, 0.42, 0.68), vec3(1.00, 0.82, 0.90), smoothstep(0.15, 0.85, r));
+          centerCol = vec3(1.00, 0.84, 0.26);
+        } else {
+          // Warm spring coral-peach poppy
+          petalCol = mix(vec3(0.98, 0.38, 0.32), vec3(1.00, 0.68, 0.48), smoothstep(0.15, 0.85, r));
+          centerCol = vec3(0.98, 0.82, 0.22);
+        }
+      } else if (vSpecies < 0.70) {
+        // 8-petal crisp white meadow daisy with sunny gold eye
+        float p8 = 0.54 + 0.44 * pow(0.5 + 0.5 * cos(8.0 * a), 1.35);
+        petalMask = smoothstep(p8, p8 * 0.76, r);
+        centerMask = smoothstep(0.32, 0.14, r);
+        petalCol = mix(vec3(0.96, 0.94, 0.90), vec3(1.00, 0.99, 0.97), smoothstep(0.2, 0.9, r));
+        centerCol = vec3(1.00, 0.78, 0.12);
+      } else {
+        // 6-petal periwinkle / spring lavender-blue starflower
+        float p6 = 0.58 + 0.38 * pow(0.5 + 0.5 * cos(6.0 * a), 1.25);
+        petalMask = smoothstep(p6, p6 * 0.78, r);
+        centerMask = smoothstep(0.22, 0.08, r);
+        petalCol = vColorSeed < 0.5
+          ? mix(vec3(0.42, 0.58, 0.98), vec3(0.72, 0.84, 1.00), smoothstep(0.15, 0.85, r))
+          : mix(vec3(0.68, 0.46, 0.96), vec3(0.88, 0.76, 1.00), smoothstep(0.15, 0.85, r));
+        centerCol = vec3(1.00, 0.92, 0.48);
+      }
+      emissiveBoost = 0.22;
+    } else {
+      // --- AUTUMN FLOWERS (Cosmos & Golden Chrysanthemums) ---
+      if (vSpecies < 0.64) {
+        // 8-petal iconic Korean Autumn Cosmos (코스모스)
+        float c8 = 0.52 + 0.46 * pow(0.5 + 0.5 * cos(8.0 * a), 1.45)
+                 - 0.05 * pow(max(0.0, cos(8.0 * a)), 8.0);
+        petalMask = smoothstep(c8, c8 * 0.75, r);
+        centerMask = smoothstep(0.26, 0.11, r);
+        if (vColorSeed < 0.42) {
+          // Deep magenta-rose cosmos
+          petalCol = mix(vec3(0.82, 0.16, 0.44), vec3(0.98, 0.44, 0.68), smoothstep(0.15, 0.88, r));
+        } else if (vColorSeed < 0.76) {
+          // Soft blush-pink cosmos
+          petalCol = mix(vec3(0.94, 0.48, 0.66), vec3(1.00, 0.78, 0.86), smoothstep(0.15, 0.88, r));
+        } else {
+          // Pure ivory-white autumn cosmos
+          petalCol = mix(vec3(0.95, 0.88, 0.86), vec3(1.00, 0.98, 0.96), smoothstep(0.15, 0.88, r));
+        }
+        centerCol = vec3(1.00, 0.74, 0.12);
+      } else {
+        // Fluffy multi-petal golden chrysanthemum / marigold (국화/금잔화)
+        float m12 = 0.68 + 0.28 * pow(0.5 + 0.5 * cos(12.0 * a), 1.2);
+        petalMask = smoothstep(m12, m12 * 0.78, r);
+        centerMask = smoothstep(0.28, 0.10, r);
+        petalCol = vColorSeed < 0.55
+          ? mix(vec3(0.92, 0.48, 0.06), vec3(1.00, 0.80, 0.18), smoothstep(0.15, 0.88, r))
+          : mix(vec3(0.86, 0.24, 0.08), vec3(1.00, 0.54, 0.14), smoothstep(0.15, 0.88, r));
+        centerCol = vec3(0.76, 0.30, 0.04);
+      }
+      emissiveBoost = 0.18;
+    }
+
+    if (petalMask < 0.25) discard;
+
+    // Bud starts gently green-tinted before unfurling into saturated full petal color
+    vec3 budGreen = vec3(0.24, 0.46, 0.18);
+    vec3 fullColor = mix(petalCol, centerCol, centerMask);
+    albedo = mix(mix(budGreen, fullColor, 0.45), fullColor, smoothstep(0.05, 0.65, vBloomOpen));
+  }
+
+  vec3 bake = min(texture(_LightMap, vTerrainUV).xyz, vec3(1.0));
+  vec3 viewDir = normalize(vWorld - _CameraPosition);
+  vec3 sunDir = normalize(_SkyLightDirection);
+
+  // Night lighting
+  float bakeSkySq = bake.r * bake.r;
+  vec3 nightSky = bakeSkySq * (_SkyColor * 0.90 + vec3(0.10, 0.14, 0.12));
+  vec3 nightTree = bake.y * _LightColor * _LightColor * 1.15;
+  vec3 nightTotal = nightSky + nightTree + vec3(emissiveBoost * vBloomOpen) * 0.32;
+
+  // Day sunlight + delicate petal translucency
+  float canopyShade = mix(1.0, 0.54, smoothstep(0.15, 0.85, bake.y));
+  float sunWrap = max(dot(vNormal, sunDir) * 0.55 + 0.45, 0.0);
+  float backlit = pow(max(0.0, dot(viewDir, sunDir)), 3.0) * vPartType * canopyShade;
+  vec3 daySun = mix(vec3(1.18, 1.08, 0.92), vec3(1.26, 0.96, 0.68), _FlowerSeasonMode) * (0.42 + 0.82 * sunWrap) * canopyShade;
+  vec3 daySkyFill = vec3(0.32, 0.44, 0.58) * 0.68;
+  vec3 dayTotal = daySun + daySkyFill + vec3(0.45) * backlit;
+
+  vec3 particleLight = texture(_ParticleLightMap, vTerrainUV).rgb;
+  float peak = max(particleLight.r, max(particleLight.g, particleLight.b));
+  particleLight /= pow(1.0 + pow(peak / _ParticleLightMax, 3.0), 1.0 / 3.0);
+
+  vec3 lighting = mix(nightTotal, dayTotal, _DayAmount) + particleLight * mix(1.10, 0.14, _DayAmount);
+  vec3 col = lighting * albedo;
+
+  if (_CursorLampOn > 0.001) {
+    vec3 L = _CursorLamp - vWorld;
+    float d = length(L);
+    float rr = _CursorLampRadius * _CursorLampRadius;
+    float att = _CursorLampIntensity / pow(1.0 + d * d / rr, 2.0);
+    float wrap = max(dot(vNormal, L / max(d, 1e-4)) * 0.5 + 0.5, 0.0);
+    vec3 lampCol = mix(_CursorLampColor * _CursorLampColor, vec3(1.0, 0.94, 0.82), _DayAmount);
+    col += albedo * lampCol * att * wrap * _CursorLampOn * mix(1.15, 0.32, _DayAmount);
+  }
+
+  float dist = distance(vWorld, _CameraPosition);
+  float fog = min(dist * _FogDensity * mix(1.0, 0.48, _DayAmount), 1.0);
+  col = mix(col, getSky(viewDir), fog);
+
+  fragcolor = vec4(col, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
+// Instanced 3D Piled Fallen Autumn Leaves (staggered gentle settle + snow burial)
+// ---------------------------------------------------------------------------
+export const FALLEN_LEAF_VERT = /* glsl */ `#version 300 es
+in vec3 aPos;
+in vec2 aUV;
+in vec4 aInstancePos;  // (wx, wz, pileLift, yaw)
+in vec4 aInstanceMeta; // (leafSize, colorSeed, stagger, tiltSeed)
+
+out vec3 vWorld;
+out vec3 vNormal;
+out vec2 vTerrainUV;
+out vec2 vUV;
+out float vColorSeed;
+out float vShapeSeed;
+out float vFrostAmount;
+
+uniform sampler2D _HeightMap;
+uniform mat4 _ViewProjection;
+uniform mat4 _TerrainWorld;
+uniform mat4 _TerrainInverse;
+uniform float _Time;
+uniform float _WindStrength;
+uniform vec4 _Seasons;
+
+void main(void) {
+  float stagger = aInstanceMeta.z;
+  float arrive = smoothstep(stagger * 0.48, stagger * 0.48 + 0.44, _Seasons.z);
+  if (arrive < 0.008) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+
+  float settle = 1.0 - pow(1.0 - arrive, 2.4);
+
+  vec2 baseXZ = aInstancePos.xy;
+  vec4 localT = _TerrainInverse * vec4(baseXZ.x, 0.0, baseXZ.y, 1.0);
+  vec2 uv = clamp(localT.xz * 0.5 + 0.5, 0.002, 0.998);
+  vec4 nh = textureLod(_HeightMap, uv, 0.0);
+  vec3 terrainN = normalize(nh.xyz);
+  float groundY = (_TerrainWorld * vec4(localT.x, nh.w, localT.z, 1.0)).y;
+
+  // Build tangent frame aligned to terrain slope so leaves hug hills naturally
+  vec3 tangentX = normalize(cross(vec3(0.0, 0.0, 1.0), terrainN));
+  vec3 tangentZ = normalize(cross(terrainN, tangentX));
+
+  float leafSize = aInstanceMeta.x * settle;
+  float yaw = aInstancePos.w + (1.0 - settle) * 1.5;
+  float tiltSeed = aInstanceMeta.w;
+
+  // Subtle rustle shiver on top leaves during strong breeze / Wind Rush
+  float rustle = sin(_Time * (4.2 + tiltSeed * 3.0) + baseXZ.x * 3.1 + baseXZ.y * 2.7)
+               * max(0.0, _WindStrength - 0.75) * 0.018 * (0.4 + aInstancePos.z * 8.0);
+
+  float cs = cos(yaw), sn = sin(yaw);
+  vec3 lp = vec3(
+    (aPos.x * cs - aPos.z * sn) * leafSize,
+    aPos.y * leafSize * 2.4 + rustle * (0.5 + 0.5 * aUV.x),
+    (aPos.x * sn + aPos.z * cs) * leafSize
+  );
+
+  // Subtle natural resting pitch/roll variation inside the pile
+  float tiltAng = (tiltSeed - 0.5) * 0.42;
+  lp.y += (aUV.x * tiltAng + aUV.y * (aInstanceMeta.y - 0.5) * 0.36) * leafSize * 0.45;
+
+  // Gently flutter downward from slightly above as Autumn deepens; tuck into snow in Winter
+  float dropY = (1.0 - settle) * 0.22;
+  float snowSink = smoothstep(0.04, 0.65, _Seasons.w) * 0.06;
+  float pileY = aInstancePos.z * settle + dropY - snowSink;
+
+  vec3 worldPos = vec3(baseXZ.x, groundY + pileY, baseXZ.y)
+    + tangentX * lp.x
+    + terrainN * lp.y
+    + tangentZ * lp.z;
+
+  gl_Position = _ViewProjection * vec4(worldPos, 1.0);
+  vWorld = worldPos;
+  vNormal = normalize(terrainN + tangentX * (tiltAng * 0.6) + tangentZ * ((aInstanceMeta.y - 0.5) * 0.5));
+  vTerrainUV = uv;
+  vUV = aUV;
+  vColorSeed = aInstanceMeta.y;
+  vShapeSeed = tiltSeed;
+  vFrostAmount = smoothstep(0.05, 0.55, _Seasons.w);
+}
+`;
+
+export const FALLEN_LEAF_FRAG = /* glsl */ `#version 300 es
+precision highp float;
+
+layout(location = 0) out vec4 fragcolor;
+
+in vec3 vWorld;
+in vec3 vNormal;
+in vec2 vTerrainUV;
+in vec2 vUV;
+in float vColorSeed;
+in float vShapeSeed;
+in float vFrostAmount;
+
+uniform sampler2D _LightMap;
+uniform sampler2D _ParticleLightMap;
+uniform float _ParticleLightMax;
+uniform vec3 _LightColor;
+uniform vec3 _CameraPosition;
+uniform float _FogDensity;
+uniform vec3 _CursorLamp;
+uniform float _CursorLampOn;
+uniform vec3 _CursorLampColor;
+uniform float _CursorLampIntensity;
+uniform float _CursorLampRadius;
+
+${SKY_INCLUDE}
+
+void main(void) {
+  float alpha = 0.0;
+  float vein = 0.0;
+
+  if (vShapeSeed < 0.72) {
+    // 5-pointed autumn maple leaf
+    float r = length(vUV);
+    float a = atan(vUV.y, vUV.x);
+    float star = 0.46 + 0.50 * pow(0.5 + 0.5 * cos(5.0 * a - 1.57), 1.48);
+    alpha = smoothstep(star, star * 0.70, r);
+    vein = smoothstep(0.08, 0.015, abs(sin(2.5 * a))) * smoothstep(0.75, 0.05, r) * 0.25;
+  } else {
+    // Pointed oval oak/birch autumn leaf
+    float taper = mix(0.58, 1.06, smoothstep(-0.9, 0.35, vUV.y));
+    float d = length(vec2(vUV.x * 1.65 / max(taper, 0.25), vUV.y * 0.95));
+    alpha = smoothstep(0.92, 0.68, d);
+    vein = smoothstep(0.07, 0.015, abs(vUV.x)) * smoothstep(0.85, 0.0, abs(vUV.y)) * 0.25;
+  }
+
+  if (alpha < 0.28) discard;
+
+  // Rich autumn fallen leaf palette: crimson, scarlet, tangerine, amber-gold, warm russet
+  vec3 cCrimson = vec3(0.68, 0.09, 0.06);
+  vec3 cOrange  = vec3(0.92, 0.32, 0.07);
+  vec3 cGold    = vec3(0.96, 0.64, 0.14);
+  vec3 cRusset  = vec3(0.48, 0.19, 0.08);
+
+  vec3 leafCol;
+  if (vColorSeed < 0.32) {
+    leafCol = mix(cCrimson, cOrange, vColorSeed / 0.32);
+  } else if (vColorSeed < 0.68) {
+    leafCol = mix(cOrange, cGold, (vColorSeed - 0.32) / 0.36);
+  } else {
+    leafCol = mix(cGold, cRusset, (vColorSeed - 0.68) / 0.32);
+  }
+  leafCol += vec3(0.16, 0.09, 0.02) * vein;
+  // Soft frost dusting as Winter snow arrives
+  leafCol = mix(leafCol, vec3(0.86, 0.92, 0.98), vFrostAmount * 0.80);
+
+  vec3 bake = min(texture(_LightMap, vTerrainUV).xyz, vec3(1.0));
+  vec3 viewDir = normalize(vWorld - _CameraPosition);
+  vec3 sunDir = normalize(_SkyLightDirection);
+
+  float bakeSkySq = bake.r * bake.r;
+  vec3 nightSky = bakeSkySq * (_SkyColor * 0.85 + vec3(0.10, 0.06, 0.04));
+  vec3 nightTree = bake.y * _LightColor * _LightColor * 1.15;
+  vec3 nightTotal = nightSky + nightTree;
+
+  float canopyShade = mix(1.0, 0.50, smoothstep(0.15, 0.85, bake.y));
+  float sunDiff = max(dot(vNormal, sunDir), 0.0);
+  vec3 daySun = vec3(1.26, 0.96, 0.68) * (0.34 + 0.86 * sunDiff) * canopyShade;
+  vec3 daySky = vec3(0.32, 0.36, 0.50) * 0.65;
+  vec3 dayTotal = daySun + daySky;
+
+  vec3 particleLight = texture(_ParticleLightMap, vTerrainUV).rgb;
+  float peak = max(particleLight.r, max(particleLight.g, particleLight.b));
+  particleLight /= pow(1.0 + pow(peak / _ParticleLightMax, 3.0), 1.0 / 3.0);
+
+  vec3 lighting = mix(nightTotal, dayTotal, _DayAmount) + particleLight * mix(1.05, 0.14, _DayAmount);
+  vec3 col = lighting * leafCol;
+
+  if (_CursorLampOn > 0.001) {
+    vec3 L = _CursorLamp - vWorld;
+    float d = length(L);
+    float rr = _CursorLampRadius * _CursorLampRadius;
+    float att = _CursorLampIntensity / pow(1.0 + d * d / rr, 2.0);
+    float wrap = max(dot(vNormal, L / max(d, 1e-4)) * 0.5 + 0.5, 0.0);
+    vec3 lampCol = mix(_CursorLampColor * _CursorLampColor, vec3(1.0, 0.94, 0.82), _DayAmount);
+    col += leafCol * lampCol * att * wrap * _CursorLampOn * mix(1.0, 0.30, _DayAmount);
+  }
+
+  float dist = distance(vWorld, _CameraPosition);
+  float fog = min(dist * _FogDensity * mix(1.0, 0.48, _DayAmount), 1.0);
+  col = mix(col, getSky(viewDir), fog);
+
+  fragcolor = vec4(col, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
+// Sculpted 3D Winter Snowman — staged organic snow-swirl rise ("슈우욱")
+// ---------------------------------------------------------------------------
+export const SNOWMAN_VERT = /* glsl */ `#version 300 es
+in vec3 aPos;
+in vec3 aNormal;
+in vec4 aPartMeta; // (stageStart, matId, anchorY, aux)
+
+uniform mat4 _ViewProjection;
+uniform mat4 _World;
+uniform float _Time;
+uniform float _WindStrength;
+uniform vec4 _Seasons;
+
+out vec3 vWorldPos;
+out vec3 vLocalPos;
+out vec3 vNormal;
+out float vMatId;
+out float vFormShimmer;
+
+void main(void) {
+  float stageStart = aPartMeta.x;
+  float matId = aPartMeta.y;
+  float anchorY = aPartMeta.z;
+  float aux = aPartMeta.w;
+
+  // Overall snowman emergence smoothly begins once fresh snow blankets the ground (zero pop!)
+  float snowProg = smoothstep(0.32, 0.96, _Seasons.w);
+  float partP = smoothstep(stageStart * 0.66, stageStart * 0.66 + 0.34, snowProg);
+
+  if (partP < 0.003) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vWorldPos = vec3(0.0);
+    vLocalPos = vec3(0.0);
+    vNormal = vec3(0.0, 1.0, 0.0);
+    vMatId = matId;
+    vFormShimmer = 0.0;
+    return;
+  }
+
+  // Silky cubic-out ease so every snowball & accessory swells/settles smoothly
+  float eased = 1.0 - pow(1.0 - partP, 3.0);
+
+  vec3 pivot = vec3(0.0, anchorY, 0.0);
+  vec3 rel = aPos - pivot;
+  vec3 nLocal = aNormal;
+
+  if (aux < -0.5) {
+    // Top hat settles gently downward onto the head as the finishing touch
+    float dropY = (1.0 - eased) * 0.36;
+    float spin = (1.0 - eased) * 0.40;
+    float cs = cos(spin), sn = sin(spin);
+    rel = vec3(rel.x * cs - rel.z * sn, rel.y, rel.x * sn + rel.z * cs) * eased;
+    nLocal = vec3(nLocal.x * cs - nLocal.z * sn, nLocal.y, nLocal.x * sn + nLocal.z * cs);
+    rel.y += dropY;
+  } else {
+    // Snowballs & details swell smoothly upward from the snowdrift with a soft winter swirl
+    float sXZ = eased;
+    float sY = pow(eased, 0.84);
+    float swirl = (1.0 - eased) * (1.0 - eased) * 0.58;
+    float cs = cos(swirl), sn = sin(swirl);
+    vec3 scaled = vec3(rel.x * sXZ, rel.y * sY, rel.z * sXZ);
+    rel = vec3(scaled.x * cs - scaled.z * sn, scaled.y, scaled.x * sn + scaled.z * cs);
+    nLocal = vec3(nLocal.x * cs - nLocal.z * sn, nLocal.y, nLocal.x * sn + nLocal.z * cs);
+    rel.y -= (1.0 - eased) * 0.24;
+
+    // Gentle winter breeze flutter on hanging scarf tails (aux > 0)
+    if (aux > 0.01) {
+      float scarfSway = sin(_Time * (2.3 + _WindStrength * 0.7) + aPos.y * 5.0) * (0.022 + _WindStrength * 0.026) * aux * eased;
+      rel.x += scarfSway;
+      rel.z += abs(scarfSway) * 0.45;
+    }
+  }
+
+  vec3 local = pivot + rel;
+  vec4 world = _World * vec4(local, 1.0);
+  vWorldPos = world.xyz;
+  vLocalPos = aPos;
+  vNormal = normalize((_World * vec4(nLocal, 0.0)).xyz);
+  vMatId = matId;
+  // Subtle icy shimmer along the forming wavefront as snow swirls into shape
+  vFormShimmer = sin(partP * 3.14159265) * 0.35;
+  gl_Position = _ViewProjection * world;
+}
+`;
+
+export const SNOWMAN_FRAG = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec3 vWorldPos;
+in vec3 vLocalPos;
+in vec3 vNormal;
+in float vMatId;
+in float vFormShimmer;
+
+uniform vec3 _CameraPosition;
+uniform vec3 _LightPosition;
+uniform vec3 _LightColor;
+uniform float _FogDensity;
+uniform vec3 _CursorLamp;
+uniform float _CursorLampOn;
+uniform vec3 _CursorLampColor;
+uniform float _CursorLampIntensity;
+uniform float _CursorLampRadius;
+
+layout(location = 0) out vec4 fragColor;
+
+${SKY_INCLUDE}
+
+void main(void) {
+  vec3 N = normalize(vNormal);
+  vec3 V = normalize(_CameraPosition - vWorldPos);
+  vec3 Lsun = normalize(_SkyLightDirection);
+  float sunDiff = max(dot(N, Lsun), 0.0);
+  float wrapDiff = max(dot(N, Lsun) * 0.5 + 0.5, 0.0);
+  float rim = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+  vec3 H = normalize(Lsun + V);
+
+  vec3 albedo = vec3(0.92, 0.95, 0.99);
+  float specPower = 18.0;
+  float specStrength = 0.08;
+  float isSnow = 0.0;
+
+  if (vMatId < 0.5) {
+    // 0: Hand-packed sparkling snow
+    isSnow = 1.0;
+    float grain = 0.94 + 0.06 * sin(vLocalPos.x * 32.0 + vLocalPos.y * 28.0) * cos(vLocalPos.z * 30.0);
+    albedo = vec3(0.93, 0.96, 1.00) * grain;
+    specPower = 24.0;
+    specStrength = 0.14;
+  } else if (vMatId < 1.5) {
+    // 1: Cozy knitted crimson scarf with subtle rib knit texture
+    float knit = 0.88 + 0.12 * sin(vLocalPos.y * 110.0 + sin(vLocalPos.x * 45.0) * 0.8);
+    float stripe = smoothstep(0.65, 0.85, sin(vLocalPos.y * 34.0)) * 0.12;
+    albedo = mix(vec3(0.76, 0.11, 0.16), vec3(0.94, 0.86, 0.78), stripe) * knit;
+    specPower = 10.0;
+    specStrength = 0.05;
+  } else if (vMatId < 2.5) {
+    // 2: Glossy dark coal eyes, smile, buttons
+    albedo = vec3(0.05, 0.055, 0.07);
+    specPower = 64.0;
+    specStrength = 0.55;
+  } else if (vMatId < 3.5) {
+    // 3: Vibrant tapered orange carrot nose with fine rings
+    float rings = 0.92 + 0.08 * sin(vLocalPos.z * 95.0);
+    albedo = vec3(0.96, 0.42, 0.08) * rings;
+    specPower = 20.0;
+    specStrength = 0.16;
+  } else if (vMatId < 4.5) {
+    // 4: Natural dark wood twig arms
+    float bark = 0.85 + 0.15 * sin(vLocalPos.x * 40.0 + vLocalPos.y * 25.0);
+    albedo = vec3(0.22, 0.13, 0.10) * bark;
+    specPower = 12.0;
+    specStrength = 0.06;
+  } else if (vMatId < 5.5) {
+    // 5: Classic dark charcoal-navy wool top hat
+    albedo = vec3(0.09, 0.11, 0.15);
+    specPower = 14.0;
+    specStrength = 0.10;
+  } else {
+    // 6: Matching crimson hat ribbon
+    albedo = vec3(0.78, 0.12, 0.17);
+    specPower = 28.0;
+    specStrength = 0.22;
+  }
+
+  // Soft vertical AO where snowballs meet each other and the snowdrift base
+  float neckAO = 1.0 - 0.22 * exp(-pow((vLocalPos.y - 1.38) * 9.0, 2.0)) * isSnow;
+  float waistAO = 1.0 - 0.24 * exp(-pow((vLocalPos.y - 0.78) * 7.5, 2.0)) * isSnow;
+  float baseAO = mix(0.78, 1.0, smoothstep(-0.02, 0.30, vLocalPos.y));
+  float ao = neckAO * waistAO * baseAO;
+
+  // --- Night lighting (cool arctic moonlight + soft subsurface snow glow) ---
+  vec3 snowNightShadow = vec3(0.24, 0.38, 0.64);
+  vec3 nightAmbient = mix(vec3(0.14, 0.22, 0.36), snowNightShadow, isSnow) * (0.48 + 0.32 * max(N.y, 0.0));
+  vec3 nightMoon = vec3(0.76, 0.88, 1.08) * (sunDiff * 0.68 + wrapDiff * 0.22);
+  float nightSpec = pow(max(dot(N, H), 0.0), specPower) * specStrength;
+  vec3 nightCol = albedo * (nightAmbient + nightMoon) * ao + vec3(0.75, 0.88, 1.05) * (nightSpec + rim * 0.34 * isSnow);
+
+  // --- Day lighting (crisp winter sun + sky-blue snow subsurface shadows) ---
+  vec3 daySun = vec3(1.08, 1.08, 1.12) * (sunDiff * 0.82 + wrapDiff * 0.20);
+  vec3 daySky = mix(vec3(0.32, 0.42, 0.56), vec3(0.42, 0.58, 0.82), isSnow) * (0.46 + 0.44 * max(N.y, 0.0));
+  float daySpec = pow(max(dot(N, H), 0.0), specPower) * specStrength;
+  vec3 dayCol = albedo * (daySun + daySky) * ao + vec3(1.00, 1.02, 1.06) * (daySpec + rim * 0.20 * isSnow);
+
+  vec3 col = mix(nightCol, dayCol, _DayAmount);
+
+  // Crystalline micro-sparkle glints on the snowballs
+  if (isSnow > 0.5) {
+    vec3 spCell = floor(vLocalPos * 28.0);
+    float spRand = fract(sin(dot(spCell, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+    float glintPhase = fract(spRand * 17.3 + dot(V.xz, vec2(4.3, 5.1)));
+    float sparkle = step(0.968, spRand) * smoothstep(0.84, 1.0, sin(glintPhase * 6.28318));
+    col += vec3(0.88, 0.96, 1.08) * sparkle * mix(0.65, 1.0, _DayAmount);
+  }
+
+  // Soft icy frost shimmer while swirling/rising into form
+  col += vec3(0.65, 0.86, 1.08) * (rim * 0.7 + 0.25) * vFormShimmer * mix(0.65, 0.40, _DayAmount);
+
+  // Warm cursor lamp bounce
+  if (_CursorLampOn > 0.001) {
+    vec3 L = _CursorLamp - vWorldPos;
+    float d = length(L);
+    float rr = _CursorLampRadius * _CursorLampRadius;
+    float att = _CursorLampIntensity / pow(1.0 + d * d / rr, 2.0);
+    float wrap = max(dot(N, L / max(d, 1e-4)) * 0.5 + 0.5, 0.0);
+    vec3 lampCol = mix(_CursorLampColor * _CursorLampColor, vec3(1.0, 0.94, 0.82), _DayAmount);
+    col += albedo * lampCol * att * wrap * _CursorLampOn * mix(0.85, 0.25, _DayAmount);
+  }
+
+  float dist = distance(vWorldPos, _CameraPosition);
+  float fog = min(dist * _FogDensity * mix(0.65, 0.32, _DayAmount), 1.0);
+  vec3 viewDir = normalize(vWorldPos - _CameraPosition);
+  col = mix(col, getSky(viewDir), fog);
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+

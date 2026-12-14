@@ -1,4 +1,4 @@
-import { ParticleSceneEngine, SEASON_NAMES } from './engine.js?v=6';
+import { ParticleSceneEngine, SEASON_NAMES } from './engine.js?v=7';
 
 const SEASON_LABELS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 
@@ -17,10 +17,46 @@ const btnAutoSeason = document.getElementById('btn-auto-season');
 const btnAutoOrbit = document.getElementById('btn-auto-orbit');
 const btnLamp = document.getElementById('btn-lamp');
 const seasonButtons = Array.from(document.querySelectorAll('.season-btn'));
+const seasonProgressDot = document.getElementById('season-progress-dot');
 const modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
 
 let currentSeason = 0;
 let currentIsDay = false;
+let seasonButtonCenters = [36, 114, 192, 268];
+let lastDotCycle = -1;
+
+const measureSeasonCenters = () => {
+  if (seasonButtons.length < 4) return;
+  seasonButtonCenters = seasonButtons.map((btn) => btn.offsetLeft + btn.offsetWidth * 0.5);
+  lastDotCycle = -1;
+};
+
+const syncSeasonProgressDot = (cycle) => {
+  if (!seasonProgressDot || seasonButtonCenters.length < 4) return;
+  if (Math.abs(cycle - lastDotCycle) < 0.0008) return;
+  lastDotCycle = cycle;
+
+  let x;
+  let opacity = 1;
+  if (cycle <= 3) {
+    const i = Math.min(2, Math.floor(cycle));
+    const f = cycle - i;
+    x = seasonButtonCenters[i] + (seasonButtonCenters[i + 1] - seasonButtonCenters[i]) * f;
+  } else {
+    // Seamless wrap between Winter (3) and Spring (4 ≡ 0)
+    const f = cycle - 3; // 0..1
+    const edgeShift = 22;
+    if (f < 0.5) {
+      x = seasonButtonCenters[3] + edgeShift * (f * 2);
+      opacity = Math.max(0, 1 - f * 2.4);
+    } else {
+      x = seasonButtonCenters[0] - edgeShift * ((1 - f) * 2);
+      opacity = Math.max(0, (f - 0.5) * 2.4);
+    }
+  }
+  seasonProgressDot.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
+  seasonProgressDot.style.opacity = opacity.toFixed(3);
+};
 
 const syncSeasonUI = (idx) => {
   currentSeason = idx;
@@ -31,10 +67,14 @@ const syncSeasonUI = (idx) => {
   panelTitle.textContent = `${SEASON_LABELS[idx]} · ${currentIsDay ? 'Day' : 'Night'}`;
 };
 
+measureSeasonCenters();
+syncSeasonProgressDot(0);
+
 let engine;
 try {
   engine = new ParticleSceneEngine(canvas, {
     onSeasonChange: (idx) => syncSeasonUI(idx),
+    onSeasonProgress: (cycle) => syncSeasonProgressDot(cycle),
   });
   engine.start();
 } catch (err) {
@@ -62,8 +102,7 @@ if (engine) {
   };
 
   const selectSeason = (idx) => {
-    engine.setSeason(idx);
-    syncSeasonUI(idx);
+    engine.setSeason(idx, { notify: false });
     markInteracted();
   };
 
@@ -151,8 +190,18 @@ if (engine) {
 
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    const clamped = Math.max(-180, Math.min(180, e.deltaY));
-    engine.zoomBy(Math.exp(clamped * 0.0012));
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 28;
+    else if (e.deltaMode === 2) dy *= 400;
+    const clamped = Math.max(-240, Math.min(240, dy));
+
+    if (e.ctrlKey || e.metaKey) {
+      // Pinch-to-zoom / Ctrl+Scroll controls camera distance
+      engine.zoomBy(Math.exp(clamped * 0.0018));
+    } else {
+      // Smooth mouse wheel flows time continuously across Spring -> Summer -> Autumn -> Winter -> Spring
+      engine.scrollSeasonBy(clamped * 0.00115);
+    }
     markInteracted();
   }, { passive: false });
 
@@ -185,6 +234,12 @@ if (engine) {
       } else if (e.code === 'KeyT') {
         applyTimeMode(!currentIsDay);
         markInteracted();
+      } else if (e.code === 'Equal' || e.code === 'NumpadAdd') {
+        engine.zoomBy(0.86);
+        markInteracted();
+      } else if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
+        engine.zoomBy(1.16);
+        markInteracted();
       } else if (e.code === 'Digit1') {
         selectSeason(0);
       } else if (e.code === 'Digit2') {
@@ -203,7 +258,10 @@ if (engine) {
     }
   });
 
-  window.addEventListener('resize', () => engine.resize());
+  window.addEventListener('resize', () => {
+    engine.resize();
+    measureSeasonCenters();
+  });
 
   btnToggle.addEventListener('click', () => {
     const open = panel.dataset.open === 'true';
